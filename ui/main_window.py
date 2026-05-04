@@ -1,6 +1,5 @@
 from PyQt5.QtWidgets import *
 from PyQt5.QtCore import Qt
-import matplotlib.pyplot as plt
 import os
 
 # UI modules
@@ -8,11 +7,8 @@ from ui.left_panel import LeftPanel
 from ui.log_panel import LogPanel
 from map.map_view import MapView
 
-# Core modules
-from core.grid import create_grid
 from core.cappi import generate_cappi
 from core.rainfall import marshall_palmer
-from core.viewer3d import show_3d
 
 
 class MainWindow(QMainWindow):
@@ -97,12 +93,14 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            from core.grid import create_grid
+
             self.log_panel.log("🔄 Running 3D grid conversion...")
             self.xg = create_grid(file)
             self.log_panel.log("✅ Grid created successfully")
 
         except Exception as e:
-            self.log_panel.log(f"❌ Grid error: {e}")
+            self.log_panel.log(f"❌ Grid error: {self.format_dependency_error(e)}")
 
     # ---------------- CAPPI ----------------
     def left_panel_run_cappi(self):
@@ -144,7 +142,7 @@ class MainWindow(QMainWindow):
             self.log_panel.log("✅ PPI displayed")
 
         except Exception as e:
-            self.log_panel.log(f"❌ PPI error: {e}")
+            self.log_panel.log(f"❌ PPI error: {self.format_dependency_error(e)}")
 
     # ---------------- RAINFALL ----------------
     def left_panel_run_rain(self):
@@ -174,6 +172,8 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            from core.viewer3d import show_3d
+
             self.log_panel.log("🧊 Opening 3D visualization...")
 
             show_3d(self.xg['DBZ'].values[0])
@@ -181,7 +181,7 @@ class MainWindow(QMainWindow):
             self.log_panel.log("✅ 3D view opened")
 
         except Exception as e:
-            self.log_panel.log(f"❌ 3D error: {e}")
+            self.log_panel.log(f"❌ 3D error: {self.format_dependency_error(e)}")
 
     # =========================================================
     # ---------------- DISPLAY FUNCTION ----------------
@@ -216,10 +216,12 @@ class MainWindow(QMainWindow):
             background: #374151;
             border-left: 4px solid #3b82f6;
         }
-                color: #cbd5f5;
-                font-size: 10px;
-                font-weight: 500;
-                margin-bottom: 2px;
+
+        QLabel {
+            color: #cbd5f5;
+            font-size: 10px;
+            font-weight: 500;
+            margin-bottom: 2px;
         }
 
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
@@ -284,6 +286,8 @@ class MainWindow(QMainWindow):
     def display(self, data):
 
         try:
+            import matplotlib.pyplot as plt
+
             img_path = "temp_layer.png"
 
             plt.imshow(data, cmap='jet')
@@ -294,4 +298,19 @@ class MainWindow(QMainWindow):
             self.map_view.add_layer(os.path.abspath(img_path))
 
         except Exception as e:
-            self.log_panel.log(f"❌ Display error: {e}")
+            self.log_panel.log(f"❌ Display error: {self.format_dependency_error(e)}")
+
+    def format_dependency_error(self, error):
+
+        message = str(error)
+
+        if "cannot import name 'docstring' from 'matplotlib'" in message:
+            return (
+                "pyiwr is failing because this Python environment mixes incompatible "
+                "matplotlib, scipy, and numpy packages."
+            )
+
+        if "Axes3D" in message or "3D toolkit" in message:
+            return "matplotlib 3D support is not available in this environment."
+
+        return message
