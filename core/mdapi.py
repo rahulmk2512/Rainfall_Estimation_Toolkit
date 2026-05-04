@@ -52,7 +52,7 @@ def search_results(datasetId, start, end, log):
 
     try:
         res = requests.get(search_url, params=params, timeout=REQUEST_TIMEOUT)
-
+        log(f"requests.get: {res}")
         if res.status_code != 200:
             log(f"❌ Search failed: {res.text}")
             return 0, [], 0

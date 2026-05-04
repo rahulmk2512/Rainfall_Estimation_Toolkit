@@ -17,7 +17,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         
         self.apply_theme()
-        self.setWindowTitle("GeoRain Radar Studio")
+        self.setWindowTitle("Rainfall Estimation Toolkit")
         self.setGeometry(100, 50, 1400, 850)
         self.left_panel = LeftPanel(self)
         self.log_panel = LogPanel()
@@ -31,7 +31,7 @@ class MainWindow(QMainWindow):
         central = QWidget()
         main_layout = QVBoxLayout()
 
-        title = QLabel("GeoRain Radar Studio")
+        title = QLabel("Rainfall Estimation Toolkit")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("""
             font-size: 22px;
@@ -191,6 +191,7 @@ class MainWindow(QMainWindow):
 
         self.setStyleSheet("""
 
+
         QWidget {
             background-color: #0f172a;
             color: #f1f5f9;
@@ -216,12 +217,10 @@ class MainWindow(QMainWindow):
             background: #374151;
             border-left: 4px solid #3b82f6;
         }
-
-        QLabel {
-            color: #cbd5f5;
-            font-size: 10px;
-            font-weight: 500;
-            margin-bottom: 2px;
+                color: #cbd5f5;
+                font-size: 10px;
+                font-weight: 500;
+                margin-bottom: 2px;
         }
 
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
