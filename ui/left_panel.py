@@ -26,6 +26,7 @@ class LeftPanel(QWidget):
         super().__init__()
 
         self.parent = parent
+        self.prepare_thread = None
         self.thread = None
         self.dialog = None
 
@@ -51,15 +52,15 @@ class LeftPanel(QWidget):
         self.source.addItems(["TERLS", "SHAR", "CHERRAPUNJI"])
 
         self.download_out = QLineEdit()
-        btn_out = QPushButton("Browse")
-        btn_out.clicked.connect(self.select_download_folder)
+        self.btn_out = QPushButton("Browse")
+        self.btn_out.clicked.connect(self.select_download_folder)
 
         h_layout = QHBoxLayout()
         h_layout.addWidget(self.download_out)
-        h_layout.addWidget(btn_out)
+        h_layout.addWidget(self.btn_out)
 
-        run_btn = QPushButton("Run Download")
-        run_btn.clicked.connect(self.run_download)
+        self.run_btn = QPushButton("Run Download")
+        self.run_btn.clicked.connect(self.run_download)
 
         d_layout.addWidget(QLabel("Username"))
         d_layout.addWidget(self.username)
@@ -73,7 +74,7 @@ class LeftPanel(QWidget):
         d_layout.addWidget(self.source)
         d_layout.addWidget(QLabel("Output Folder"))
         d_layout.addLayout(h_layout)
-        d_layout.addWidget(run_btn)
+        d_layout.addWidget(self.run_btn)
 
         download_widget.setLayout(d_layout)
 
@@ -156,6 +157,10 @@ class LeftPanel(QWidget):
         self.download_out.setText(folder)
 
     def run_download(self):
+        if self.prepare_thread is not None and self.prepare_thread.isRunning():
+            self.parent.log_panel.log("⚠ File availability check is already running")
+            return
+
         if self.thread is not None and self.thread.isRunning():
             self.parent.log_panel.log("⚠ A download is already running")
             return
@@ -191,7 +196,32 @@ class LeftPanel(QWidget):
             return
 
         self.parent.log_panel.log("🔍 Checking available files...")
-        plan = prepare_download(username, password, start, end, source, self.parent.log_panel.log)
+        self.start_prepare_thread(username, password, start, end, source, output)
+
+    def start_prepare_thread(self, username, password, start, end, source, output):
+        self.set_download_controls_enabled(False)
+        self.dialog = ProgressDialog(self)
+        self.dialog.set_preparing()
+        self.dialog.show()
+
+        self.prepare_thread = PrepareDownloadThread(
+            username,
+            password,
+            start,
+            end,
+            source,
+            output,
+        )
+        self.prepare_thread.setParent(self)
+        self.prepare_thread.log_signal.connect(self.parent.log_panel.log)
+        self.prepare_thread.prepared.connect(self.on_prepare_finished)
+        self.prepare_thread.start()
+
+    def on_prepare_finished(self, plan, output):
+        self.close_progress_dialog()
+        self.prepare_thread = None
+        self.set_download_controls_enabled(True)
+
         if not plan:
             return
 
@@ -221,6 +251,7 @@ class LeftPanel(QWidget):
         self.start_download_thread(plan, output)
 
     def start_download_thread(self, plan, output):
+        self.set_download_controls_enabled(False)
         self.dialog = ProgressDialog(self)
         self.dialog.set_total_summary(plan["total_files"], plan["total_size_mb"])
 
@@ -238,11 +269,24 @@ class LeftPanel(QWidget):
         self.dialog.show()
 
     def on_download_finished(self, _success):
+        self.close_progress_dialog()
+        self.thread = None
+        self.set_download_controls_enabled(True)
+
+    def close_progress_dialog(self):
         if self.dialog is not None:
             self.dialog.close()
             self.dialog = None
 
-        self.thread = None
+    def set_download_controls_enabled(self, enabled):
+        self.username.setEnabled(enabled)
+        self.password.setEnabled(enabled)
+        self.start_date.setEnabled(enabled)
+        self.end_date.setEnabled(enabled)
+        self.source.setEnabled(enabled)
+        self.download_out.setEnabled(enabled)
+        self.btn_out.setEnabled(enabled)
+        self.run_btn.setEnabled(enabled)
 
     def run_raster(self):
         self.parent.left_panel_run_grid()
@@ -295,6 +339,35 @@ class DownloadThread(QThread):
             self.completed.emit(False)
 
 
+class PrepareDownloadThread(QThread):
+    prepared = pyqtSignal(object, str)
+    log_signal = pyqtSignal(str)
+
+    def __init__(self, username, password, start, end, source, output):
+        super().__init__()
+        self.username = username
+        self.password = password
+        self.start_date = start
+        self.end_date = end
+        self.source = source
+        self.output = output
+
+    def run(self):
+        try:
+            plan = prepare_download(
+                self.username,
+                self.password,
+                self.start_date,
+                self.end_date,
+                self.source,
+                self.log_signal.emit,
+            )
+            self.prepared.emit(plan, self.output)
+        except Exception as exc:
+            self.log_signal.emit(f"❌ Preparation error: {exc}")
+            self.prepared.emit(None, self.output)
+
+
 def format_date(date_str):
     try:
         dt = datetime.strptime(date_str, "%Y-%m-%d")
@@ -338,10 +411,27 @@ class ProgressDialog(QDialog):
         layout.addWidget(self.abort_btn)
         self.setLayout(layout)
 
+    def set_preparing(self):
+        self.setWindowTitle("Checking Files...")
+        self.summary_label.setText("Checking available files on MOSDAC...")
+        self.current_file_label.setText("Current step: login and search")
+        self.current_file_details.setText("The app will stay responsive while this runs.")
+        self.total_label.setText("Server status")
+        self.total_details.setText("Waiting for response...")
+        self.file_progress.setMaximum(0)
+        self.file_progress.setValue(0)
+        self.progress.setMaximum(0)
+        self.progress.setValue(0)
+        self.abort_btn.setText("Please wait")
+        self.abort_btn.setEnabled(False)
+
     def set_total_summary(self, total_files, total_size_mb):
+        self.setWindowTitle("Downloading...")
         self.summary_label.setText(
             f"Downloading {total_files} file(s) | {total_size_mb:.2f} MB total"
         )
+        self.abort_btn.setText("Abort")
+        self.abort_btn.setEnabled(True)
 
     def set_current_file(self, filename, index, total_files):
         self.current_file_label.setText(f"Current file ({index}/{total_files}): {filename}")

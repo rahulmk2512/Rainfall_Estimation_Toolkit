@@ -12,7 +12,7 @@ def prepare_download(
     dataset_map = {
         "TERLS": "RCTLS_L2B_STD",
         "SHAR": "RSHAR_L2B_STD",
-        "CHERRAPUNJI": "RCHER_L2B_STD",
+        "CHERRAPUNJI": "RSCHR_L2B_STD",
     }
 
     dataset_id = dataset_map.get(source)

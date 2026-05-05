@@ -1,4 +1,5 @@
 import os
+import time
 
 import requests
 
@@ -7,6 +8,34 @@ token_url = "https://mosdac.gov.in/download_api/gettoken"
 search_url = "https://mosdac.gov.in/apios/datasets.json"
 download_url = "https://mosdac.gov.in/download_api/download"
 REQUEST_TIMEOUT = 30
+FULL_DOWNLOAD_RESTARTS = 2
+METADATA_REQUEST_RETRIES = 2
+
+
+def _request_with_retries(method, url, log, action_label, **kwargs):
+    total_attempts = METADATA_REQUEST_RETRIES + 1
+    last_error = None
+
+    for attempt in range(total_attempts):
+        try:
+            if attempt > 0:
+                log(f"🔁 Retrying {action_label.lower()} ({attempt + 1}/{total_attempts})")
+                time.sleep(min(attempt, 2))
+            return method(url, **kwargs)
+        except requests.exceptions.Timeout as exc:
+            last_error = exc
+            log(
+                f"⚠ {action_label} timed out "
+                f"({attempt + 1}/{total_attempts}): {exc}"
+            )
+        except requests.exceptions.RequestException as exc:
+            last_error = exc
+            log(
+                f"⚠ {action_label} request failed "
+                f"({attempt + 1}/{total_attempts}): {exc}"
+            )
+
+    raise last_error
 
 # ---------------- LOGIN ----------------
 def get_token(username, password, log):
@@ -19,7 +48,14 @@ def get_token(username, password, log):
     }
 
     try:
-        response = requests.post(token_url, json=data, timeout=REQUEST_TIMEOUT)
+        response = _request_with_retries(
+            requests.post,
+            token_url,
+            log,
+            "Login",
+            json=data,
+            timeout=REQUEST_TIMEOUT,
+        )
 
         if response.status_code != 200:
             log(f"❌ Login failed: {response.text}")
@@ -51,7 +87,14 @@ def search_results(datasetId, start, end, log):
     }
 
     try:
-        res = requests.get(search_url, params=params, timeout=REQUEST_TIMEOUT)
+        res = _request_with_retries(
+            requests.get,
+            search_url,
+            log,
+            "Search",
+            params=params,
+            timeout=REQUEST_TIMEOUT,
+        )
         log(f"requests.get: {res}")
         if res.status_code != 200:
             log(f"❌ Search failed: {res.text}")
@@ -73,8 +116,16 @@ def search_results(datasetId, start, end, log):
 
 
 # ---------------- DOWNLOAD ----------------
-def download_file(access_token, record_id, filename, output, log, progress=None, is_running=None):
+def _remove_partial_file(file_path):
+    if os.path.exists(file_path):
+        os.remove(file_path)
 
+
+def _entry_filename(item, index):
+    return item.get("identifier") or f"record_{index}"
+
+
+def _download_file_once(access_token, record_id, filename, output, log, progress=None, is_running=None):
     headers = {"Authorization": f"Bearer {access_token}"}
     params = {"id": record_id}
     file_path = os.path.join(output, filename)
@@ -90,7 +141,7 @@ def download_file(access_token, record_id, filename, output, log, progress=None,
 
         if response.status_code != 200:
             log(f"❌ Failed: {filename}")
-            return False, 0
+            return False, 0, 0, "error"
 
         total_bytes = int(response.headers.get("Content-Length", 0) or 0)
         downloaded_bytes = 0
@@ -108,19 +159,39 @@ def download_file(access_token, record_id, filename, output, log, progress=None,
                     if progress is not None:
                         progress(downloaded_bytes, total_bytes)
 
+        actual_bytes = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+        if total_bytes > 0 and actual_bytes != total_bytes:
+            log(
+                f"⚠ Incomplete download detected for {filename}: "
+                f"{actual_bytes}/{total_bytes} bytes"
+            )
+            _remove_partial_file(file_path)
+            return False, actual_bytes, total_bytes, "partial"
+
         log(f"⬇ Downloaded: {filename}")
-        return True, downloaded_bytes
+        return True, downloaded_bytes, total_bytes, None
 
     except InterruptedError:
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        return False, 0
+        _remove_partial_file(file_path)
+        return False, 0, 0, "aborted"
 
     except Exception as e:
-        if os.path.exists(file_path):
-            os.remove(file_path)
+        _remove_partial_file(file_path)
         log(f"❌ Download error {filename}: {e}")
-        return False, 0
+        return False, 0, 0, "error"
+
+
+def download_file(access_token, record_id, filename, output, log, progress=None, is_running=None):
+    ok, downloaded_bytes, _total_bytes, status = _download_file_once(
+        access_token,
+        record_id,
+        filename,
+        output,
+        log,
+        progress=progress,
+        is_running=is_running,
+    )
+    return ok, downloaded_bytes, status == "partial"
 
 
 # ---------------- FETCH + DOWNLOAD ----------------
@@ -138,56 +209,103 @@ def fetch_and_download_data(
 
     os.makedirs(output, exist_ok=True)
 
-    success_count = 0
     total_entries = len(entries)
-    downloaded_total = 0
+    incomplete_files = []
 
-    for i, item in enumerate(entries, start=1):
-
+    total_passes = FULL_DOWNLOAD_RESTARTS + 1
+    for pass_index in range(total_passes):
         if is_running is not None and not is_running():
             log("⏹ Download stopped before completion")
-            return False, success_count
+            return False, 0
 
-        filename = item.get("identifier") or f"record_{i}"
-        record_id = item.get("id")
+        pass_number = pass_index + 1
+        if pass_index == 0:
+            log(f"📁 Starting full download pass {pass_number}/{total_passes}")
+        else:
+            log(f"🔁 Restarting full download pass {pass_number}/{total_passes}")
 
-        if record_id is None:
-            log(f"⚠ Skipping entry without id: {filename}")
+        downloaded_total = 0
+        incomplete_files = []
+
+        for i, item in enumerate(entries, start=1):
+            if is_running is not None and not is_running():
+                log("⏹ Download stopped before completion")
+                return False, 0
+
+            filename = _entry_filename(item, i)
+            file_path = os.path.join(output, filename)
+            record_id = item.get("id")
+
             if file_started is not None:
                 file_started(filename, i, total_entries)
-            if file_progress is not None:
-                file_progress(0, 0)
-            continue
 
-        log(f"⬇ [{i}/{total_entries}] {filename}")
+            if os.path.isfile(file_path):
+                existing_bytes = os.path.getsize(file_path)
+                downloaded_total += existing_bytes
+                log(f"⏭ [{i}/{total_entries}] Skipping existing file: {filename}")
+                if file_progress is not None:
+                    file_progress(existing_bytes, existing_bytes)
+                if total_progress is not None:
+                    total_progress(downloaded_total, total_size_bytes or 0)
+                continue
 
-        if file_started is not None:
-            file_started(filename, i, total_entries)
+            if record_id is None:
+                log(f"⚠ Missing record id, cannot download: {filename}")
+                incomplete_files.append(filename)
+                if file_progress is not None:
+                    file_progress(0, 0)
+                if total_progress is not None:
+                    total_progress(downloaded_total, total_size_bytes or 0)
+                continue
 
-        def on_file_progress(downloaded_bytes, file_total_bytes):
-            if file_progress is not None:
-                file_progress(downloaded_bytes, file_total_bytes)
+            log(f"⬇ [{i}/{total_entries}] {filename}")
+
+            def on_file_progress(downloaded_bytes, file_total_bytes):
+                if file_progress is not None:
+                    file_progress(downloaded_bytes, file_total_bytes)
+                if total_progress is not None:
+                    total_progress(downloaded_total + downloaded_bytes, total_size_bytes or 0)
+
+            ok, bytes_downloaded, was_partial = download_file(
+                access_token,
+                record_id,
+                filename,
+                output,
+                log,
+                progress=on_file_progress,
+                is_running=is_running,
+            )
+
+            if ok:
+                downloaded_total += bytes_downloaded
+            else:
+                if was_partial:
+                    log(f"🗑 Deleted partial file: {filename}")
+                incomplete_files.append(filename)
+
             if total_progress is not None:
-                estimated_total = total_size_bytes or 0
-                total_progress(downloaded_total + downloaded_bytes, estimated_total)
+                total_progress(downloaded_total, total_size_bytes or 0)
 
-        ok, bytes_downloaded = download_file(
-            access_token,
-            record_id,
-            filename,
-            output,
-            log,
-            progress=on_file_progress,
-            is_running=is_running,
-        )
+        if not incomplete_files:
+            break
 
-        if ok:
-            success_count += 1
-            downloaded_total += bytes_downloaded
+        if pass_index < total_passes - 1:
+            log(
+                f"🔄 Pass {pass_number}/{total_passes} finished with "
+                f"{len(incomplete_files)} incomplete file(s). Restarting full scan..."
+            )
 
-        if total_progress is not None:
-            total_progress(downloaded_total, total_size_bytes or 0)
+    complete_files = 0
+    for i, item in enumerate(entries, start=1):
+        filename = _entry_filename(item, i)
+        if os.path.isfile(os.path.join(output, filename)):
+            complete_files += 1
 
-    log(f"✅ Download complete: {success_count}/{total_entries}")
+    if incomplete_files:
+        log("⚠ Partially downloaded or missing files after all passes:")
+        for filename in incomplete_files:
+            log(f" - {filename}")
 
-    return success_count == total_entries, success_count
+    log(f"✅ Download complete: {complete_files}/{total_entries}")
+
+    return complete_files == total_entries, complete_files
