@@ -86,21 +86,62 @@ class MainWindow(QMainWindow):
     # =========================================================
 
     def left_panel_run_grid(self):
+        """
+        Run grid conversion using:
+        - Input file selected in LeftPanel
+        - Grid shape values entered in LeftPanel
+        """
 
-        file = QFileDialog.getOpenFileName(self, "Select NC File", "", "*.nc")[0]
+        # -------------------------------------------------
+        # Read input file from LeftPanel
+        # -------------------------------------------------
+        file = self.left_panel.inp.text().strip()
 
         if not file:
+            self.log_panel.log("❌ Select an input radar file in the left panel")
             return
+       
+        output_dir = self.left_panel.out.text().strip()
+
+        if not output_dir:
+            self.log_panel.log("❌ Select an output folder")
+            return
+        # -------------------------------------------------
+        # Read grid dimensions from LeftPanel
+        # grid_shape order must be (z, y, x)
+        # -------------------------------------------------
+        
+        vert_res=self.left_panel.Resz.value()  # Z dimension
+        horiz_res=self.left_panel.Resxy.value()   # X dimension
+        
 
         try:
             from core.grid import create_grid
 
-            self.log_panel.log("🔄 Running 3D grid conversion...")
-            self.xg = create_grid(file)
+            
+
+            # Generate the grid
+            self.xg = create_grid(
+                file, vert_res=vert_res, horiz_res=horiz_res
+            )
+
             self.log_panel.log("✅ Grid created successfully")
 
+            base_name = os.path.splitext(os.path.basename(file))[0]
+            output_file = os.path.join(
+                output_dir,
+                f"{base_name}_grid.nc"
+            )
+
+            self.xg.to_netcdf(output_file)
+
+            self.log_panel.log(
+                f"✅ Grid created and saved to:\n{output_file}"
+            )           
         except Exception as e:
-            self.log_panel.log(f"❌ Grid error: {self.format_dependency_error(e)}")
+            self.log_panel.log(
+                f"❌ Grid error: {self.format_dependency_error(e)}"
+            )
 
     # ---------------- CAPPI ----------------
     def left_panel_run_cappi(self):

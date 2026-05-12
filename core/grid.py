@@ -1,10 +1,20 @@
-def create_grid(file_path):
+def create_grid(
+    file_path,
+    vert_res=0.25,
+    horiz_res=1
+):
+
     try:
-        import pyiwr
+        from pyiwr import transform
     except Exception as exc:
         raise RuntimeError(
-            "pyiwr could not be imported. Check the matplotlib, numpy, and scipy "
-            "versions in this Python environment."
+            "Could not import pyiwr.transform. "
+            "Check your pyiwr installation."
         ) from exc
 
-    return pyiwr.sweeps2gridnc(file_path)
+    return transform.sweeps2gridnc(
+        file_path,
+        vert_res=vert_res,
+        horiz_res=horiz_res,
+        save_file=False
+    )
