@@ -116,14 +116,21 @@ class MainWindow(QMainWindow):
         
 
         try:
-            from core.grid import create_grid
+            from core.grid import create_grid, get_grid_extent
 
-            
+            height, length = get_grid_extent(file)
 
+            import gc
+            gc.collect()            
+
+            self.log_panel.log(
+                f"🔄 Running 3D grid conversion "
+                f"(height={height:.2f} km, length={length:.2f} km, "
+                f"vert_res={vert_res}, horiz_res={horiz_res})..."
+            )
             # Generate the grid
             self.xg = create_grid(
-                file, vert_res=vert_res, horiz_res=horiz_res
-            )
+                file, height, length, vert_res, horiz_res)
 
             self.log_panel.log("✅ Grid created successfully")
 
