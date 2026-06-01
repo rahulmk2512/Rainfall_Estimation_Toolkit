@@ -116,7 +116,7 @@ class MainWindow(QMainWindow):
         
 
         try:
-            from core.grid import create_grid, get_grid_extent
+            from core.grid import create_grid, get_grid_extent, fix_time_units
 
             height, length = get_grid_extent(file)
 
@@ -128,9 +128,19 @@ class MainWindow(QMainWindow):
                 f"(height={height:.2f} km, length={length:.2f} km, "
                 f"vert_res={vert_res}, horiz_res={horiz_res})..."
             )
+            
+            print("Opening original file")
+            fixed_file = fix_time_units(str(file))
+
+            print("Fixed file:", fixed_file)
+
+            print("Calling sweeps2gridnc")
+                        
+            
+            
             # Generate the grid
             self.xg = create_grid(
-                file, height, length, vert_res, horiz_res)
+                fixed_file, height, length, vert_res, horiz_res)
 
             self.log_panel.log("✅ Grid created successfully")
 
