@@ -78,7 +78,7 @@ class LeftPanel(QWidget):
 
         download_widget.setLayout(d_layout)
 
-        raster_widget = self.simple_io_widget(self.run_raster)
+        grid_widget = self.simple_grid_widget(self.run_raster)
         correction_widget = self.simple_io_widget(self.run_correction)
         rain_widget = self.simple_io_widget(self.run_rain)
 
@@ -124,7 +124,7 @@ class LeftPanel(QWidget):
         cappi_widget.setLayout(cappi_layout)
 
         self.toolbox.addItem(download_widget, "Download")
-        self.toolbox.addItem(raster_widget, "Raster Conversion")
+        self.toolbox.addItem(grid_widget, "Grid Conversion")
         self.toolbox.addItem(correction_widget, "Correction")
         self.toolbox.addItem(rain_widget, "Convert to Rain")
         self.toolbox.addItem(ppi_widget, "PPI")
@@ -133,25 +133,121 @@ class LeftPanel(QWidget):
         layout.addWidget(self.toolbox)
         self.setLayout(layout)
 
+    def simple_grid_widget(self, run_func):
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        self.inp = QLineEdit()
+        inp_btn= QPushButton("Browse")
+        inp_btn.clicked.connect(
+            lambda: self.inp.setText(
+                QFileDialog.getOpenFileName(
+                    self,
+                    "Select Radar File",
+                    "",
+                    "NetCDF Files (*.nc);;All Files (*)"
+                )[0]   # getOpenFileName returns (filename, selected_filter)
+            )
+            )       
+        Hi_layout=QHBoxLayout()
+        Hi_layout.addWidget(self.inp)
+        Hi_layout.addWidget(inp_btn)
+        
+        self.Resxy = QDoubleSpinBox()
+        self.Resxy.setRange(1,100)
+        self.Resxy.setValue(1)
+        self.Resxy.setSuffix("kms")       
+        
+        self.Resz = QDoubleSpinBox()
+        self.Resz.setRange(0,100)
+        self.Resz.setValue(0.5)
+        self.Resz.setSuffix("kms")
+
+        Res_layout=QVBoxLayout()
+        Res_layout.addWidget(QLabel("Horizondal Resolution"))
+        Res_layout.addWidget(self.Resxy)
+        Res_layout.addWidget(QLabel("Vertical Resolution"))
+        Res_layout.addWidget(self.Resz)
+
+        self.out = QLineEdit()
+        Out_btn= QPushButton("Browse")
+        Out_btn.clicked.connect(lambda: self.out.setText(QFileDialog.getExistingDirectory(self)))
+        Ho_layout=QHBoxLayout()
+        Ho_layout.addWidget(self.out)
+        Ho_layout.addWidget(Out_btn)
+       
+        btn = QPushButton("Run")
+        btn.clicked.connect(run_func)
+
+
+        layout.addWidget(QLabel("Input"))
+        layout.addWidget(self.inp)
+        layout.addLayout(Hi_layout)
+
+        layout.addWidget(QLabel("Resolution"))
+        layout.addLayout(Res_layout)
+
+        layout.addWidget(QLabel("Output"))
+        layout.addWidget(self.out)
+        layout.addLayout(Ho_layout)
+
+        layout.addWidget(btn)
+        
+        
+        widget.setLayout(layout)
+        return widget
+
     def simple_io_widget(self, run_func):
         widget = QWidget()
         layout = QVBoxLayout()
 
         inp = QLineEdit()
         out = QLineEdit()
+        
+        inp_btn= QPushButton("Browse")
+        inp_btn.clicked.connect(self.select_inp_folder)
+        Out_btn= QPushButton("Browse")
+        Out_btn.clicked.connect(self.select_out_folder)
 
+        Hi_layout=QHBoxLayout()
+        Hi_layout.addWidget(inp)
+        Hi_layout.addWidget(inp_btn)
+       
+        Ho_layout=QHBoxLayout()
+        Ho_layout.addWidget(out)
+        Ho_layout.addWidget(Out_btn)
+       
         btn = QPushButton("Run")
-        btn.clicked.connect(run_func)
+        btn.clicked.connect(
+            lambda: run_func(
+             grid_shape=(
+                 self.Resz.value(),  # Z
+                 self.Resy.value(),  # Y
+                 self.Resx.value()   # X
+                )
+            )
+        )
 
         layout.addWidget(QLabel("Input"))
         layout.addWidget(inp)
+        layout.addLayout(Hi_layout)
+
         layout.addWidget(QLabel("Output"))
         layout.addWidget(out)
-        layout.addWidget(btn)
+        layout.addLayout(Ho_layout)
 
+        layout.addWidget(btn)
+        
+        
         widget.setLayout(layout)
         return widget
 
+    def select_inp_folder(self):
+        folder = QFileDialog.getExistingDirectory(self)
+        inp.setText(folder)
+    def select_out_folder(self):
+        folder = QFileDialog.getExistingDirectory(self)
+        out.setText(folder)
     def select_download_folder(self):
         folder = QFileDialog.getExistingDirectory(self)
         self.download_out.setText(folder)
