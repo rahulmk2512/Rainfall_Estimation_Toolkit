@@ -5,6 +5,7 @@ import os
 # UI modules
 from ui.left_panel import LeftPanel
 from ui.log_panel import LogPanel
+from ui.dataset_panel import DatasetPanel
 from map.map_view import MapView
 
 from core.cappi import generate_cappi
@@ -57,11 +58,33 @@ class MainWindow(QMainWindow):
         # MAP VIEW
         self.map_view = MapView()
 
+        self.dataset_panel = DatasetPanel()
+        print("Dataset Panel Created")
+        print(self.dataset_panel.sizeHint())
+        # Dataset panel signals
+        self.dataset_panel.datasetAdded.connect(
+            self.add_dataset
+        )
+
+        self.dataset_panel.datasetRemoved.connect(
+            self.remove_dataset
+        )
+
+        self.dataset_panel.visibilityChanged.connect(
+            self.toggle_dataset
+        )
+
+        self.dataset_panel.layerOrderChanged.connect(
+            self.reorder_datasets
+        )
+
         top_splitter.addWidget(self.left_panel)
         top_splitter.addWidget(self.map_view)
+        top_splitter.addWidget(self.dataset_panel)
 
         top_splitter.setStretchFactor(0, 1)
-        top_splitter.setStretchFactor(1, 3)
+        top_splitter.setStretchFactor(1, 4)
+        top_splitter.setStretchFactor(2, 1)
 
         # LOG PANEL
         self.log_panel.setStyleSheet("""
@@ -241,6 +264,37 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.log_panel.log(f"❌ 3D error: {self.format_dependency_error(e)}")
 
+   
+    def add_dataset(self, filename):
+
+        self.log_panel.log(
+            f"📂 Added: {os.path.basename(filename)}"
+        )
+
+        self.map_view.add_dataset(filename)
+    
+    
+    def remove_dataset(self, filename):
+
+        self.log_panel.log(
+            f"🗑 Removed: {os.path.basename(filename)}"
+        )
+
+        self.map_view.remove_dataset(filename)
+   
+    def toggle_dataset(self, filename, visible):
+
+        self.map_view.set_layer_visibility(
+            filename,
+            visible
+        )
+
+    def reorder_datasets(self):
+
+        layers = self.dataset_panel.get_layers()
+
+        self.map_view.reorder_layers(layers)
+   
     # =========================================================
     # ---------------- DISPLAY FUNCTION ----------------
     # =========================================================

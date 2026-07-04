@@ -1,50 +1,69 @@
-from PyQt5.QtWebEngineWidgets import QWebEngineView
+import os
 
-class MapView(QWebEngineView):
+from PyQt5.QtCore import QUrl
+from PyQt5.QtWebEngineWidgets import QWebEngineView
+from PyQt5.QtWidgets import QWidget, QVBoxLayout
+
+
+class MapView(QWidget):
 
     def __init__(self):
+
         super().__init__()
+
+        self.layers = {}
+
+        self.web = QWebEngineView()
+
+        layout = QVBoxLayout()
+
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        layout.addWidget(self.web)
+
+        self.setLayout(layout)
+
         self.load_map()
 
+    # ---------------------------------------------------------
+    # Load Leaflet Map
+    # ---------------------------------------------------------
     def load_map(self):
 
-        html = """
-        <html>
-        <head>
-            <meta charset="utf-8" />
+        html = os.path.join(
+            os.path.dirname(__file__),
+            "leaflet.html",
+        )
 
-            <link rel="stylesheet"
-            href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css"/>
+        self.web.load(
+            QUrl.fromLocalFile(
+                os.path.abspath(html)
+            )
+        )
 
-            <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
-        </head>
+    # ---------------------------------------------------------
+    # Execute JavaScript
+    # ---------------------------------------------------------
+    def run_js(self, code):
 
-        <body style="margin:0;">
-            <div id="map" style="width:100%; height:100%;"></div>
+        self.web.page().runJavaScript(code)
 
-            <script>
-            var map = L.map('map').setView([10, 76], 6);
+    # ---------------------------------------------------------
+    # Placeholder methods
+    # (implemented in Part 2)
+    # ---------------------------------------------------------
+    def add_dataset(self, path):
 
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: 'OSM'
-            }).addTo(map);
+        print("Add:", path)
 
-            window.addLayer = function(img, bounds){
-                L.imageOverlay(img, bounds).addTo(map);
-            }
-            </script>
-        </body>
-        </html>
-        """
+    def remove_dataset(self, path):
 
-        self.setHtml(html)
+        print("Remove:", path)
 
-    def add_layer(self, image_path):
+    def set_layer_visibility(self, path, visible):
 
-        bounds = [[8,74],[12,78]]
+        print("Visibility:", path, visible)
 
-        js = f"""
-        window.addLayer("file:///{image_path}", {bounds});
-        """
+    def reorder_layers(self, layers):
 
-        self.page().runJavaScript(js)
+        print("Reorder:", layers)
