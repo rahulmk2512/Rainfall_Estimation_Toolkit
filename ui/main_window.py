@@ -1,15 +1,90 @@
 from PyQt5.QtWidgets import *
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 import os
+
+from matplotlib import cm, colors
+import numpy as np
 
 # UI modules
 from ui.left_panel import LeftPanel
 from ui.log_panel import LogPanel
 from ui.dataset_panel import DatasetPanel
+from ui.grid_viewer import GridViewer
 from map.map_view import MapView
 
 from core.cappi import generate_cappi
 from core.rainfall import marshall_palmer
+
+
+class ColorScaleWidget(QWidget):
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cmap_name = "turbo"
+        self.vmin = 0.0
+        self.vmax = 1.0
+        self.tick_count = 5
+        self.setMinimumSize(118, 248)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+
+    def sizeHint(self):
+
+        return QSize(118, 248)
+
+    def set_scale(self, cmap_name, vmin, vmax):
+
+        self.cmap_name = cmap_name or "turbo"
+        self.vmin = float(vmin)
+        self.vmax = float(vmax)
+        if self.vmax == self.vmin:
+            self.vmax = self.vmin + 1.0
+        self.update()
+
+    def paintEvent(self, _event):
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        rect = self.rect().adjusted(0, 0, -1, -1)
+        painter.fillRect(rect, QColor(255, 255, 255, 0))
+
+        top_margin = 8.0
+        bottom_margin = 8.0
+        bar_x = 8.0
+        bar_width = 34.0
+        bar_height = max(rect.height() - top_margin - bottom_margin, 24.0)
+        bar_rect = QRectF(bar_x, top_margin, bar_width, bar_height)
+
+        gradient = QLinearGradient(bar_rect.left(), bar_rect.bottom(), bar_rect.left(), bar_rect.top())
+        for stop in np.linspace(0.0, 1.0, 9):
+            gradient.setColorAt(float(stop), QColor(colors.to_hex(cm.get_cmap(self.cmap_name)(stop))))
+
+        painter.setPen(QPen(QColor("#475569"), 1.0))
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(bar_rect, 8.0, 8.0)
+
+        tick_pen = QPen(QColor("#334155"), 1.2)
+        text_pen = QPen(QColor("#111827"))
+        font_metrics = painter.fontMetrics()
+        values = np.linspace(self.vmax, self.vmin, num=self.tick_count)
+
+        for index, value in enumerate(values):
+            ratio = index / max(self.tick_count - 1, 1)
+            y = bar_rect.top() + (bar_rect.height() * ratio)
+            tick_start = bar_rect.right() + 4.0
+            tick_end = tick_start + (12.0 if index in (0, self.tick_count - 1) else 9.0)
+            painter.setPen(tick_pen)
+            painter.drawLine(int(tick_start), int(round(y)), int(tick_end), int(round(y)))
+
+            text_rect = QRectF(
+                tick_end + 5.0,
+                y - (font_metrics.height() / 2.0),
+                rect.width() - tick_end - 8.0,
+                font_metrics.height(),
+            )
+            painter.setPen(text_pen)
+            painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, f"{value:.2f}")
 
 
 class MainWindow(QMainWindow):
@@ -23,6 +98,15 @@ class MainWindow(QMainWindow):
         self.left_panel = LeftPanel(self)
         self.log_panel = LogPanel()
         self.xg = None  # store grid data
+        self.grid_viewer = None
+        self.front_viewer = None
+        self.current_grid_path = None
+        self.side_placeholder = None
+        self.front_placeholder = None
+        self.bottom_info_panel = None
+        self.map_panel = None
+        self.map_overlay_panel = None
+        self.selection_frozen = False
 
         self.initUI()
 
@@ -55,12 +139,60 @@ class MainWindow(QMainWindow):
         border-radius: 12px;
         """)
 
-        # MAP VIEW
+        # CENTER VIEW
         self.map_view = MapView()
+        self.map_view.mapPointHovered.connect(
+            self.handle_map_point_hovered
+        )
+        self.map_view.mapPointSelected.connect(
+            self.handle_map_point_clicked
+        )
+        self.map_view.mapPointDoubleClicked.connect(
+            self.handle_map_point_double_clicked
+        )
+
+        self.map_panel = QFrame()
+        self.map_panel.setStyleSheet("background: transparent;")
+        map_layout = QHBoxLayout(self.map_panel)
+        map_layout.setContentsMargins(0, 0, 0, 0)
+        map_layout.addWidget(self.map_view, 1)
+        self.map_overlay_panel = self.build_map_overlay_panel(self)
+        self.map_overlay_panel.hide()
+
+        self.top_center_splitter = QSplitter(Qt.Horizontal)
+        self.top_center_splitter.addWidget(self.map_panel)
+
+        self.side_placeholder = self.create_placeholder(
+            "Generate or add a gridded NetCDF dataset to see the side section here."
+        )
+        self.top_center_splitter.addWidget(self.side_placeholder)
+        self.top_center_splitter.addWidget(self.map_overlay_panel)
+        self.top_center_splitter.setStretchFactor(0, 5)
+        self.top_center_splitter.setStretchFactor(1, 3)
+        self.top_center_splitter.setStretchFactor(2, 2)
+
+        self.bottom_center_splitter = QSplitter(Qt.Horizontal)
+        self.front_placeholder = self.create_placeholder(
+            "Generate or add a gridded NetCDF dataset to see the front section here."
+        )
+        self.bottom_center_splitter.addWidget(self.front_placeholder)
+
+        self.bottom_info_panel = self.build_bottom_info_panel()
+        self.bottom_center_splitter.addWidget(self.bottom_info_panel)
+        self.bottom_center_splitter.setStretchFactor(0, 4)
+        self.bottom_center_splitter.setStretchFactor(1, 2)
+
+        self.center_splitter = QSplitter(Qt.Vertical)
+        self.center_splitter.addWidget(self.top_center_splitter)
+        self.center_splitter.addWidget(self.bottom_center_splitter)
+        self.center_splitter.setStretchFactor(0, 4)
+        self.center_splitter.setStretchFactor(1, 2)
+
+        self.side_placeholder.hide()
+        self.bottom_center_splitter.hide()
+        self.bottom_info_panel.hide()
 
         self.dataset_panel = DatasetPanel()
-        print("Dataset Panel Created")
-        print(self.dataset_panel.sizeHint())
         # Dataset panel signals
         self.dataset_panel.datasetAdded.connect(
             self.add_dataset
@@ -69,17 +201,12 @@ class MainWindow(QMainWindow):
         self.dataset_panel.datasetRemoved.connect(
             self.remove_dataset
         )
-
-        self.dataset_panel.visibilityChanged.connect(
-            self.toggle_dataset
-        )
-
-        self.dataset_panel.layerOrderChanged.connect(
-            self.reorder_datasets
+        self.dataset_panel.datasetSelected.connect(
+            self.focus_dataset
         )
 
         top_splitter.addWidget(self.left_panel)
-        top_splitter.addWidget(self.map_view)
+        top_splitter.addWidget(self.center_splitter)
         top_splitter.addWidget(self.dataset_panel)
 
         top_splitter.setStretchFactor(0, 1)
@@ -103,6 +230,151 @@ class MainWindow(QMainWindow):
 
         central.setLayout(main_layout)
         self.setCentralWidget(central)
+
+    def create_placeholder(self, text):
+
+        label = QLabel(text)
+        label.setAlignment(Qt.AlignCenter)
+        label.setStyleSheet("""
+            background-color: rgba(15, 23, 42, 0.92);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            color: #cbd5e1;
+            padding: 16px;
+        """)
+        return label
+
+    def build_map_overlay_panel(self, parent):
+
+        panel = QFrame(parent)
+        panel.setFixedWidth(250)
+        panel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Maximum)
+        panel.setStyleSheet("""
+            QFrame {
+                background-color: rgba(255, 255, 255, 0.92);
+                border: 1px solid #cbd5e1;
+                border-radius: 12px;
+            }
+            QLabel {
+                color: #111827;
+                background: transparent;
+            }
+            QComboBox {
+                background-color: #ffffff;
+                border: 1px solid #94a3b8;
+                border-radius: 6px;
+                padding: 6px;
+                color: #111827;
+            }
+        """)
+
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        layout.addWidget(QLabel("Layer"))
+        self.map_layer_combo = QComboBox()
+        self.map_layer_combo.currentTextChanged.connect(
+            self.handle_map_layer_changed
+        )
+        layout.addWidget(self.map_layer_combo)
+
+        overlay_body = QHBoxLayout()
+        overlay_body.setSpacing(14)
+
+        slider_column = QVBoxLayout()
+        slider_column.addWidget(QLabel("Height"))
+        self.map_height_slider = QSlider(Qt.Vertical)
+        self.map_height_slider.setMinimum(0)
+        self.map_height_slider.setTickPosition(QSlider.TicksRight)
+        self.map_height_slider.valueChanged.connect(
+            self.handle_map_height_changed
+        )
+        slider_column.addWidget(
+            self.map_height_slider,
+            1,
+            alignment=Qt.AlignHCenter,
+        )
+        self.map_height_value_label = QLabel("0.00 km")
+        self.map_height_level_label = QLabel("Level 1")
+        slider_column.addWidget(self.map_height_value_label, alignment=Qt.AlignHCenter)
+        slider_column.addWidget(self.map_height_level_label, alignment=Qt.AlignHCenter)
+        overlay_body.addLayout(slider_column)
+
+        legend_column = QVBoxLayout()
+        self.map_legend_title = QLabel("DBZ")
+        self.map_legend_title.setAlignment(Qt.AlignCenter)
+        legend_column.addWidget(self.map_legend_title)
+
+        self.map_scale_widget = ColorScaleWidget()
+        legend_column.addWidget(self.map_scale_widget, 1, alignment=Qt.AlignTop)
+        overlay_body.addLayout(legend_column)
+
+        layout.addLayout(overlay_body)
+        return panel
+
+    def build_bottom_info_panel(self):
+
+        panel = QFrame()
+        panel.setStyleSheet("""
+            QFrame {
+                background-color: rgba(15, 23, 42, 0.92);
+                border: 1px solid #334155;
+                border-radius: 12px;
+            }
+            QLabel {
+                color: #e2e8f0;
+                background: transparent;
+            }
+        """)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+
+        title = QLabel("Grid Info")
+        title.setStyleSheet("font-weight: bold; color: #f8fafc;")
+        layout.addWidget(title)
+
+        self.info_height_label = QLabel("0.00 km")
+        self.info_height_level_label = QLabel("Level 1")
+        self.info_overlay_status_label = QLabel("Load a grid to view sections.")
+        self.info_overlay_status_label.setWordWrap(True)
+        self.info_front_label = QLabel("Front slice = -")
+        self.info_side_label = QLabel("Side slice = -")
+        self.info_pixel_label = QLabel("Pixel = -")
+        self.info_hint_label = QLabel("Move over the basemap to update the sections.")
+        self.info_hint_label.setWordWrap(True)
+
+        for widget in (
+            self.info_height_label,
+            self.info_height_level_label,
+            self.info_overlay_status_label,
+            self.info_front_label,
+            self.info_side_label,
+            self.info_pixel_label,
+            self.info_hint_label,
+        ):
+            layout.addWidget(widget)
+
+        layout.addStretch(1)
+        return panel
+
+    def build_gradient_stylesheet(self, cmap_name):
+
+        stops = []
+
+        for idx, value in enumerate((0.0, 0.16, 0.33, 0.5, 0.67, 0.84, 1.0)):
+            color = colors.to_hex(cm.get_cmap(cmap_name)(value))
+            stops.append(f"stop:{value:.2f} {color}")
+
+        return (
+            "background: qlineargradient("
+            "x1:0, y1:1, x2:0, y2:0, "
+            + ", ".join(stops)
+            + ");"
+            "border: 1px solid #64748b;"
+            "border-radius: 8px;"
+        )
 
     # =========================================================
     # ---------------- TOOL FUNCTIONS ----------------
@@ -167,17 +439,28 @@ class MainWindow(QMainWindow):
 
             self.log_panel.log("✅ Grid created successfully")
 
-            base_name = os.path.splitext(os.path.basename(file))[0]
-            output_file = os.path.join(
-                output_dir,
-                f"{base_name}_grid.nc"
+            output_file = self.save_grid_dataset(
+                self.xg,
+                file,
+                output_dir
             )
-
-            self.xg.to_netcdf(output_file)
 
             self.log_panel.log(
                 f"✅ Grid created and saved to:\n{output_file}"
-            )           
+            )
+
+            self.current_grid_path = output_file
+            self.dataset_panel.add_dataset_item(
+                output_file,
+                emit_signal=False
+            )
+            self.map_view.add_dataset(output_file)
+
+            self.open_grid_viewer(
+                self.xg,
+                "3D Radar Grid Visualization",
+                dataset_path=output_file
+            )
         except Exception as e:
             self.log_panel.log(
                 f"❌ Grid error: {self.format_dependency_error(e)}"
@@ -253,11 +536,13 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            from core.viewer3d import show_3d
-
             self.log_panel.log("🧊 Opening 3D visualization...")
 
-            show_3d(self.xg['DBZ'].values[0])
+            self.open_grid_viewer(
+                self.xg,
+                "3D Radar Grid Visualization",
+                dataset_path=self.current_grid_path
+            )
 
             self.log_panel.log("✅ 3D view opened")
 
@@ -270,30 +555,59 @@ class MainWindow(QMainWindow):
         self.log_panel.log(
             f"📂 Added: {os.path.basename(filename)}"
         )
+        self.focus_dataset(filename, log_selection=False)
+
+    def focus_dataset(self, filename, log_selection=True):
+
+        if not filename:
+            return
 
         self.map_view.add_dataset(filename)
+        self.map_view.show_only_dataset(filename)
+
+        if self.try_open_grid_dataset(filename):
+            if log_selection:
+                self.log_panel.log(
+                    "🧭 Loaded plan, front, and side cross-sections for the selected grid"
+                )
+            else:
+                self.log_panel.log(
+                    "🧭 Opened plan, front, and side cross-sections for the added grid"
+                )
+            return
+
+        if log_selection:
+            self.log_panel.log(
+                "ℹ Automatic section visualization is available for gridded NetCDF datasets."
+            )
     
     
     def remove_dataset(self, filename):
+
+        was_current_dataset = filename == self.current_grid_path
 
         self.log_panel.log(
             f"🗑 Removed: {os.path.basename(filename)}"
         )
 
         self.map_view.remove_dataset(filename)
-   
-    def toggle_dataset(self, filename, visible):
 
-        self.map_view.set_layer_visibility(
-            filename,
-            visible
-        )
+        if not was_current_dataset:
+            return
 
-    def reorder_datasets(self):
+        if self.current_grid_path != filename:
+            return
 
-        layers = self.dataset_panel.get_layers()
+        remaining_layers = self.dataset_panel.get_layers()
 
-        self.map_view.reorder_layers(layers)
+        for layer in remaining_layers:
+            next_path = layer.get("path")
+
+            if next_path and next_path != filename:
+                self.focus_dataset(next_path)
+                return
+
+        self.clear_active_grid_view()
    
     # =========================================================
     # ---------------- DISPLAY FUNCTION ----------------
@@ -328,11 +642,6 @@ class MainWindow(QMainWindow):
         QToolBox::tab:selected {
             background: #374151;
             border-left: 4px solid #3b82f6;
-        }
-                color: #cbd5f5;
-                font-size: 10px;
-                font-weight: 500;
-                margin-bottom: 2px;
         }
 
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
@@ -425,3 +734,388 @@ class MainWindow(QMainWindow):
             return "matplotlib 3D support is not available in this environment."
 
         return message
+
+    def save_grid_dataset(self, grid_dataset, source_file, output_dir):
+
+        base_name = os.path.splitext(
+            os.path.basename(source_file)
+        )[0]
+
+        target_name = f"{base_name}_grid.nc"
+        requested_path = os.path.join(
+            output_dir,
+            target_name
+        )
+
+        try:
+            os.makedirs(
+                output_dir,
+                exist_ok=True
+            )
+            grid_dataset.to_netcdf(requested_path)
+            return requested_path
+        except PermissionError:
+            fallback_dir = os.path.join(
+                os.path.dirname(__file__),
+                "..",
+                "generated_grids"
+            )
+            fallback_dir = os.path.abspath(fallback_dir)
+            os.makedirs(
+                fallback_dir,
+                exist_ok=True
+            )
+            fallback_path = os.path.join(
+                fallback_dir,
+                target_name
+            )
+            grid_dataset.to_netcdf(fallback_path)
+            self.log_panel.log(
+                f"⚠ Could not write to {output_dir}. "
+                f"Saved grid in fallback folder:\n{fallback_path}"
+            )
+            return fallback_path
+
+    def clear_active_grid_view(self):
+
+        previous_side_viewer = self.grid_viewer
+        previous_front_viewer = self.front_viewer
+
+        if self.grid_viewer is not None:
+            self.top_center_splitter.replaceWidget(
+                1,
+                self.side_placeholder
+            )
+
+        if self.front_viewer is not None:
+            self.bottom_center_splitter.replaceWidget(
+                0,
+                self.front_placeholder
+            )
+
+        if previous_side_viewer is not None:
+            previous_side_viewer.deleteLater()
+        if previous_front_viewer is not None:
+            previous_front_viewer.deleteLater()
+
+        self.grid_viewer = None
+        self.front_viewer = None
+        self.xg = None
+        self.current_grid_path = None
+        self.selection_frozen = False
+
+        self.side_placeholder.hide()
+        self.front_placeholder.hide()
+        self.bottom_center_splitter.hide()
+        self.bottom_info_panel.hide()
+        self.map_overlay_panel.hide()
+        self.top_center_splitter.setSizes([1200, 0, 0])
+        self.center_splitter.setSizes([1, 0])
+
+        self.map_view.clear_grid_selection()
+
+        self.map_layer_combo.blockSignals(True)
+        self.map_layer_combo.clear()
+        self.map_layer_combo.blockSignals(False)
+
+        self.map_height_slider.blockSignals(True)
+        self.map_height_slider.setMaximum(0)
+        self.map_height_slider.setValue(0)
+        self.map_height_slider.blockSignals(False)
+
+        self.map_height_value_label.setText("0.00 km")
+        self.map_height_level_label.setText("Level 1")
+        self.info_height_label.setText("0.00 km")
+        self.info_height_level_label.setText("Level 1")
+        self.info_overlay_status_label.setText("Load a grid to view sections.")
+        self.info_front_label.setText("Front slice = -")
+        self.info_side_label.setText("Side slice = -")
+        self.info_pixel_label.setText("Pixel = -")
+        self.info_hint_label.setText("Move over the basemap to update the sections.")
+
+    def open_grid_viewer(self, grid, title, dataset_path=None):
+
+        previous_side_viewer = self.grid_viewer
+        previous_front_viewer = self.front_viewer
+
+        self.current_grid_path = dataset_path or self.current_grid_path
+        self.selection_frozen = False
+
+        self.grid_viewer = GridViewer(
+            grid,
+            dataset_path=self.current_grid_path,
+            parent=self,
+            section_mode="side",
+            show_controls=False,
+            emit_map_signals=True,
+            show_colorbar=False,
+        )
+        self.front_viewer = GridViewer(
+            grid,
+            dataset_path=self.current_grid_path,
+            parent=self,
+            section_mode="front",
+            show_controls=False,
+            emit_map_signals=False,
+            show_colorbar=False,
+        )
+
+        self.grid_viewer.planOverlayChanged.connect(
+            self.update_plan_overlay
+        )
+        self.grid_viewer.selectionChanged.connect(
+            self.update_plan_selection
+        )
+        self.grid_viewer.viewStateChanged.connect(
+            self.handle_side_view_state_changed
+        )
+        self.grid_viewer.setObjectName("sideGridViewer")
+        self.front_viewer.setObjectName("frontGridViewer")
+        self.top_center_splitter.replaceWidget(
+            1,
+            self.grid_viewer
+        )
+        self.bottom_center_splitter.replaceWidget(
+            0,
+            self.front_viewer
+        )
+
+        if previous_side_viewer is not None:
+            previous_side_viewer.deleteLater()
+        if previous_front_viewer is not None:
+            previous_front_viewer.deleteLater()
+
+        self.side_placeholder.hide()
+        self.bottom_center_splitter.show()
+        self.bottom_info_panel.show()
+        self.grid_viewer.show()
+        self.front_viewer.show()
+        self.map_overlay_panel.show()
+
+        self.grid_viewer.refresh_view()
+        self.handle_side_view_state_changed(self.grid_viewer.get_view_state())
+        self.top_center_splitter.setSizes([900, 420, 240])
+        self.bottom_center_splitter.setSizes([900, 420])
+        self.center_splitter.setSizes([520, 240])
+        self.log_panel.log(f"🧭 {title} loaded in the main view")
+
+    def try_open_grid_dataset(self, filename):
+
+        if not filename.lower().endswith((".nc", ".nc4")):
+            return False
+
+        try:
+            dataset = self.load_grid_dataset(filename)
+        except Exception as error:
+            self.log_panel.log(
+                f"⚠ Could not open dataset as NetCDF grid: "
+                f"{self.format_dependency_error(error)}"
+            )
+            return False
+
+        if not self.is_grid_dataset(dataset):
+            return False
+
+        self.xg = dataset
+        self.current_grid_path = filename
+        self.open_grid_viewer(
+            dataset,
+            f"3D Radar Grid Visualization - {os.path.basename(filename)}",
+            dataset_path=filename
+        )
+        return True
+
+    def load_grid_dataset(self, filename):
+
+        import xarray as xr
+
+        errors = []
+
+        for engine in ("h5netcdf", None, "netcdf4", "scipy"):
+            try:
+                kwargs = {} if engine is None else {"engine": engine}
+                return xr.load_dataset(filename, **kwargs)
+            except Exception as error:
+                errors.append((engine or "default", error))
+
+        engine_messages = ", ".join(
+            f"{name}: {error}"
+            for name, error in errors
+        )
+        raise OSError(engine_messages)
+
+    def is_grid_dataset(self, dataset):
+
+        z_candidates = {"z", "altitude", "height", "level", "vertical"}
+        y_candidates = {"y", "lat", "latitude"}
+        x_candidates = {"x", "lon", "longitude"}
+
+        for data_array in dataset.data_vars.values():
+            dims = [dim.lower() for dim in data_array.dims]
+
+            if len(dims) < 3:
+                continue
+
+            if (
+                any(dim in z_candidates for dim in dims)
+                and any(dim in y_candidates for dim in dims)
+                and any(dim in x_candidates for dim in dims)
+            ):
+                return True
+
+        return False
+
+    def handle_map_layer_changed(self, field_name):
+
+        if self.grid_viewer is None or not field_name:
+            return
+
+        if field_name == self.grid_viewer.field_name:
+            return
+
+        self.grid_viewer.change_layer(field_name)
+
+    def handle_map_height_changed(self, index):
+
+        if self.grid_viewer is None:
+            return
+
+        self.grid_viewer.set_height_index(index)
+
+    def refresh_map_overlay_controls(self, state=None):
+
+        if self.grid_viewer is None:
+            return
+
+        display_state = self.grid_viewer.get_display_state()
+        state = state or self.grid_viewer.get_view_state()
+
+        field_names = list(self.grid_viewer.grid.data_vars)
+        current_items = [
+            self.map_layer_combo.itemText(index)
+            for index in range(self.map_layer_combo.count())
+        ]
+
+        self.map_layer_combo.blockSignals(True)
+        if current_items != field_names:
+            self.map_layer_combo.clear()
+            self.map_layer_combo.addItems(field_names)
+        self.map_layer_combo.setCurrentText(state["field_name"])
+        self.map_layer_combo.blockSignals(False)
+
+        self.map_height_slider.blockSignals(True)
+        self.map_height_slider.setMaximum(max(self.grid_viewer.nz - 1, 0))
+        self.map_height_slider.setValue(int(state["height_index"]))
+        self.map_height_slider.blockSignals(False)
+
+        self.map_height_value_label.setText(display_state["height_text"])
+        self.map_height_level_label.setText(display_state["height_level_text"])
+
+    def refresh_bottom_info_panel(self):
+
+        if self.grid_viewer is None:
+            return
+
+        display_state = self.grid_viewer.get_display_state()
+        self.info_height_label.setText(display_state["height_text"])
+        self.info_height_level_label.setText(display_state["height_level_text"])
+        self.info_overlay_status_label.setText(display_state["overlay_status_text"])
+        self.info_front_label.setText(display_state["front_text"])
+        self.info_side_label.setText(display_state["side_text"])
+        self.info_pixel_label.setText(display_state["pixel_text"])
+        self.info_hint_label.setText(display_state["hint_text"])
+
+    def update_map_overlay_scale(self, overlay):
+
+        if not overlay:
+            return
+
+        field_name = overlay.get("field_name", "Value")
+        cmap_name = overlay.get("cmap_name", "turbo")
+        vmin = float(overlay.get("vmin", 0.0))
+        vmax = float(overlay.get("vmax", 1.0))
+
+        self.map_legend_title.setText(field_name)
+        self.map_scale_widget.set_scale(cmap_name, vmin, vmax)
+
+    def update_plan_overlay(self, overlay):
+
+        if not overlay:
+            return
+
+        dataset_path = overlay.get("dataset_path")
+
+        if not dataset_path:
+            return
+
+        self.map_view.add_dataset(dataset_path)
+        self.map_view.set_grid_plan_overlay(
+            dataset_path,
+            overlay.get("image_url") or overlay.get("image_path"),
+            overlay["bounds"],
+            opacity=overlay.get("opacity", 0.72),
+            fit=(dataset_path == self.current_grid_path)
+        )
+        self.update_map_overlay_scale(overlay)
+
+    def handle_map_point_hovered(self, latitude, longitude):
+
+        if self.grid_viewer is None or self.selection_frozen:
+            return
+
+        self.grid_viewer.set_geo_selection(
+            latitude,
+            longitude
+        )
+
+    def handle_map_point_clicked(self, latitude, longitude):
+
+        self.selection_frozen = True
+
+        if self.grid_viewer is None:
+            return
+
+        self.grid_viewer.set_geo_selection(
+            latitude,
+            longitude
+        )
+
+    def handle_map_point_double_clicked(self, latitude, longitude):
+
+        self.selection_frozen = False
+
+        if self.grid_viewer is None:
+            return
+
+        self.grid_viewer.set_geo_selection(
+            latitude,
+            longitude
+        )
+
+    def update_plan_selection(self, selection):
+
+        if not selection:
+            return
+
+        dataset_path = selection.get("dataset_path")
+
+        if not dataset_path:
+            return
+
+        self.map_view.set_grid_selection(
+            dataset_path,
+            selection["bounds"],
+            selection["latitude"],
+            selection["longitude"],
+            selection["label"],
+            visible=True
+        )
+
+    def handle_side_view_state_changed(self, state):
+
+        if self.front_viewer is None:
+            return
+
+        self.front_viewer.set_view_state(state)
+        self.refresh_map_overlay_controls(state)
+        self.refresh_bottom_info_panel()

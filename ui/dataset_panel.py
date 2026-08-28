@@ -19,8 +19,7 @@ class DatasetPanel(QWidget):
     # -----------------------------------------
     datasetAdded = pyqtSignal(str)
     datasetRemoved = pyqtSignal(str)
-    visibilityChanged = pyqtSignal(str, bool)
-    layerOrderChanged = pyqtSignal()
+    datasetSelected = pyqtSignal(str)
 
     def __init__(self):
 
@@ -95,9 +94,8 @@ class DatasetPanel(QWidget):
         self.tree = QTreeWidget()
 
         self.tree.setHeaderLabels(["Dataset"])
-
-        self.tree.itemChanged.connect(
-            self.item_visibility_changed
+        self.tree.currentItemChanged.connect(
+            self.current_dataset_changed
         )
 
         layout.addWidget(self.tree)
@@ -110,17 +108,9 @@ class DatasetPanel(QWidget):
 
         self.btnRemove = QPushButton("Remove")
 
-        self.btnUp = QPushButton("Move Up")
-
-        self.btnDown = QPushButton("Move Down")
-
         layout.addWidget(self.btnAdd)
 
         layout.addWidget(self.btnRemove)
-
-        layout.addWidget(self.btnUp)
-
-        layout.addWidget(self.btnDown)
 
         layout.addStretch()
 
@@ -134,10 +124,6 @@ class DatasetPanel(QWidget):
 
         self.btnRemove.clicked.connect(self.remove_dataset)
 
-        self.btnUp.clicked.connect(self.move_up)
-
-        self.btnDown.clicked.connect(self.move_down)
-
     # -----------------------------------------
     # Add Dataset
     # -----------------------------------------
@@ -147,11 +133,11 @@ class DatasetPanel(QWidget):
 
             self,
 
-            "Open Dataset",
+            "Open Grid Dataset",
 
             "",
 
-            "Supported Files (*.nc *.nc4 *.tif *.tiff *.png *.jpg)"
+            "NetCDF Grid Files (*.nc *.nc4);;All Files (*)"
 
         )
 
@@ -159,19 +145,32 @@ class DatasetPanel(QWidget):
 
             return
 
+        self.add_dataset_item(filename)
+
+    def add_dataset_item(self, filename, emit_signal=True):
+
+        existing_item = self.find_dataset_item(filename)
+
+        if existing_item is not None:
+            self.tree.setCurrentItem(existing_item)
+            self.datasetSelected.emit(filename)
+            return False
+
         name = os.path.basename(filename)
 
         item = QTreeWidgetItem([name])
 
-        item.setCheckState(0, Qt.Checked)
-
         item.setData(0, Qt.UserRole, filename)
 
         self.tree.addTopLevelItem(item)
+        self.tree.setCurrentItem(item)
 
         self.datasets.append(filename)
 
-        self.datasetAdded.emit(filename)
+        if emit_signal:
+            self.datasetAdded.emit(filename)
+
+        return True
 
     # -----------------------------------------
     # Remove Dataset
@@ -206,88 +205,15 @@ class DatasetPanel(QWidget):
 
         self.datasetRemoved.emit(path)
 
-    # -----------------------------------------
-    # Visibility
-    # -----------------------------------------
-    def item_visibility_changed(self, item, column):
-
-        visible = item.checkState(0) == Qt.Checked
-
-        path = item.data(0, Qt.UserRole)
-
-        self.visibilityChanged.emit(
-
-            path,
-
-            visible
-
-        )
-
-    # -----------------------------------------
-    # Move Up
-    # -----------------------------------------
-    def move_up(self):
-
-        item = self.tree.currentItem()
-
-        if item is None:
-
+    def current_dataset_changed(self, current, _previous):
+        if current is None:
             return
 
-        row = self.tree.indexOfTopLevelItem(item)
+        path = current.data(0, Qt.UserRole)
 
-        if row == 0:
+        if path:
+            self.datasetSelected.emit(path)
 
-            return
-
-        self.tree.takeTopLevelItem(row)
-
-        self.tree.insertTopLevelItem(
-
-            row-1,
-
-            item
-
-        )
-
-        self.tree.setCurrentItem(item)
-
-        self.layerOrderChanged.emit()
-
-    # -----------------------------------------
-    # Move Down
-    # -----------------------------------------
-    def move_down(self):
-
-        item = self.tree.currentItem()
-
-        if item is None:
-
-            return
-
-        row = self.tree.indexOfTopLevelItem(item)
-
-        if row == self.tree.topLevelItemCount()-1:
-
-            return
-
-        self.tree.takeTopLevelItem(row)
-
-        self.tree.insertTopLevelItem(
-
-            row+1,
-
-            item
-
-        )
-
-        self.tree.setCurrentItem(item)
-
-        self.layerOrderChanged.emit()
-
-    # -----------------------------------------
-    # Return Layer Order
-    # -----------------------------------------
     def get_layers(self):
 
         layers = []
@@ -304,8 +230,18 @@ class DatasetPanel(QWidget):
 
                 "path": item.data(0, Qt.UserRole),
 
-                "visible": item.checkState(0)==Qt.Checked
+                "visible": True
 
             })
 
         return layers
+
+    def find_dataset_item(self, filename):
+
+        for i in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(i)
+
+            if item.data(0, Qt.UserRole) == filename:
+                return item
+
+        return None
