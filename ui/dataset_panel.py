@@ -133,11 +133,11 @@ class DatasetPanel(QWidget):
 
             self,
 
-            "Open Grid Dataset",
+            "Open Dataset",
 
             "",
 
-            "NetCDF Grid Files (*.nc *.nc4);;All Files (*)"
+            "Supported Files (*.nc *.nc4 *.tif *.tiff);;All Files (*)"
 
         )
 

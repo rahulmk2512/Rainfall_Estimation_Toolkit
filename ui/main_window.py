@@ -14,7 +14,6 @@ from ui.grid_viewer import GridViewer
 from map.map_view import MapView
 
 from core.cappi import generate_cappi
-from core.rainfall import marshall_palmer
 
 
 class ColorScaleWidget(QWidget):
@@ -24,7 +23,11 @@ class ColorScaleWidget(QWidget):
         self.cmap_name = "turbo"
         self.vmin = 0.0
         self.vmax = 1.0
-        self.tick_count = 5
+        self.stretch = "linear"
+        self.gamma = 1.0
+        self.stretch_factor = 1.0
+        self.stretch_values = [0.0, 1.0]
+        self.stretch_positions = [0.0, 1.0]
         self.setMinimumSize(118, 248)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
 
@@ -32,14 +35,173 @@ class ColorScaleWidget(QWidget):
 
         return QSize(118, 248)
 
-    def set_scale(self, cmap_name, vmin, vmax):
+    def set_scale(
+        self,
+        cmap_name,
+        vmin,
+        vmax,
+        stretch="linear",
+        gamma=1.0,
+        stretch_factor=1.0,
+        stretch_values=None,
+        stretch_positions=None,
+    ):
 
         self.cmap_name = cmap_name or "turbo"
         self.vmin = float(vmin)
         self.vmax = float(vmax)
+        self.stretch = stretch or "linear"
+        self.gamma = float(gamma or 1.0)
+        self.stretch_factor = float(stretch_factor or 1.0)
+        self.stretch_values = list(stretch_values or [self.vmin, self.vmax])
+        self.stretch_positions = list(stretch_positions or [0.0, 1.0])
         if self.vmax == self.vmin:
             self.vmax = self.vmin + 1.0
         self.update()
+
+    def _normalize_value(self, value):
+
+        span = self.vmax - self.vmin
+        if span <= 0:
+            return 0.0
+
+        ratio = (float(value) - self.vmin) / span
+        ratio = min(max(ratio, 0.0), 1.0)
+
+        if self.stretch == "power" and self.gamma > 0:
+            return ratio ** self.gamma
+
+        if self.stretch == "log1p" and self.stretch_factor > 0:
+            return np.log1p(self.stretch_factor * ratio) / np.log1p(self.stretch_factor)
+
+        if self.stretch == "quantile" and len(self.stretch_values) >= 2:
+            return float(
+                np.interp(
+                    float(value),
+                    np.asarray(self.stretch_values, dtype=float),
+                    np.asarray(self.stretch_positions, dtype=float),
+                    left=0.0,
+                    right=1.0,
+                )
+            )
+
+        return ratio
+
+    def _inverse_normalize_value(self, normalized):
+
+        normalized = min(max(float(normalized), 0.0), 1.0)
+
+        if self.stretch == "power" and self.gamma > 0:
+            return normalized ** (1.0 / self.gamma)
+
+        if self.stretch == "log1p" and self.stretch_factor > 0:
+            return np.expm1(normalized * np.log1p(self.stretch_factor)) / self.stretch_factor
+
+        if self.stretch == "quantile" and len(self.stretch_values) >= 2:
+            return float(
+                np.interp(
+                    normalized,
+                    np.asarray(self.stretch_positions, dtype=float),
+                    np.asarray(self.stretch_values, dtype=float),
+                    left=float(self.stretch_values[0]),
+                    right=float(self.stretch_values[-1]),
+                )
+            )
+
+        return normalized
+
+    def _format_tick_label(self, value):
+
+        magnitude = max(abs(self.vmin), abs(self.vmax), abs(float(value)))
+
+        if magnitude >= 100:
+            return f"{value:.0f}"
+        if magnitude >= 10:
+            return f"{value:.1f}"
+        return f"{value:.2f}"
+
+    def _nice_step(self, raw_step):
+
+        if raw_step <= 0:
+            return 1.0
+
+        exponent = np.floor(np.log10(raw_step))
+        fraction = raw_step / (10 ** exponent)
+
+        if fraction <= 1.0:
+            nice_fraction = 1.0
+        elif fraction <= 2.0:
+            nice_fraction = 2.0
+        elif fraction <= 2.5:
+            nice_fraction = 2.5
+        elif fraction <= 5.0:
+            nice_fraction = 5.0
+        else:
+            nice_fraction = 10.0
+
+        return nice_fraction * (10 ** exponent)
+
+    def _build_tick_values(self):
+
+        span = self.vmax - self.vmin
+        if span <= 0:
+            return [self.vmin, self.vmax]
+
+        if self.stretch == "quantile" and len(self.stretch_values) >= 2:
+            values = [
+                float(value)
+                for value in self.stretch_values
+            ]
+            values[0] = self.vmin
+            values[-1] = self.vmax
+            values = sorted(set(round(value, 6) for value in values))
+            return list(reversed(values))
+
+        if self.stretch == "log1p":
+            if span >= 1000:
+                target_count = 14
+            elif span >= 100:
+                target_count = 12
+            else:
+                target_count = 10
+
+            ratios = [
+                self._inverse_normalize_value(index / max(target_count - 1, 1))
+                for index in range(target_count)
+            ]
+            values = [
+                self.vmin + (span * ratio)
+                for ratio in ratios
+            ]
+            values[0] = self.vmin
+            values[-1] = self.vmax
+            values = sorted(set(round(float(value), 6) for value in values))
+            return list(reversed(values))
+
+        if span >= 1000:
+            target_count = 13
+        elif span >= 500:
+            target_count = 12
+        elif span >= 100:
+            target_count = 10
+        elif span >= 10:
+            target_count = 8
+        else:
+            target_count = 6
+
+        step = self._nice_step(span / max(target_count - 1, 1))
+        start = np.floor(self.vmin / step) * step
+        end = np.ceil(self.vmax / step) * step
+        values = list(np.arange(start, end + (step * 0.5), step))
+        values = [value for value in values if self.vmin <= value <= self.vmax]
+
+        if not values or abs(values[0] - self.vmin) > (step * 0.05):
+            values.insert(0, self.vmin)
+        if abs(values[-1] - self.vmax) > (step * 0.05):
+            values.append(self.vmax)
+
+        values = sorted(set(round(float(value), 6) for value in values))
+        return list(reversed(values))
 
     def paintEvent(self, _event):
 
@@ -67,13 +229,13 @@ class ColorScaleWidget(QWidget):
         tick_pen = QPen(QColor("#334155"), 1.2)
         text_pen = QPen(QColor("#111827"))
         font_metrics = painter.fontMetrics()
-        values = np.linspace(self.vmax, self.vmin, num=self.tick_count)
+        values = self._build_tick_values()
 
-        for index, value in enumerate(values):
-            ratio = index / max(self.tick_count - 1, 1)
+        for value in values:
+            ratio = 1.0 - self._normalize_value(value)
             y = bar_rect.top() + (bar_rect.height() * ratio)
             tick_start = bar_rect.right() + 4.0
-            tick_end = tick_start + (12.0 if index in (0, self.tick_count - 1) else 9.0)
+            tick_end = tick_start + (12.0 if value in (values[0], values[-1]) else 9.0)
             painter.setPen(tick_pen)
             painter.drawLine(int(tick_start), int(round(y)), int(tick_end), int(round(y)))
 
@@ -84,7 +246,11 @@ class ColorScaleWidget(QWidget):
                 font_metrics.height(),
             )
             painter.setPen(text_pen)
-            painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, f"{value:.2f}")
+            painter.drawText(
+                text_rect,
+                Qt.AlignLeft | Qt.AlignVCenter,
+                self._format_tick_label(value),
+            )
 
 
 class MainWindow(QMainWindow):
@@ -132,12 +298,6 @@ class MainWindow(QMainWindow):
         main_splitter = QSplitter(Qt.Vertical)
 
         top_splitter = QSplitter(Qt.Horizontal)
-
-        # LEFT PANEL (TOOLS)
-        self.left_panel.setStyleSheet("""
-        background-color: rgba(18, 24, 41, 0.85);
-        border-radius: 12px;
-        """)
 
         # CENTER VIEW
         self.map_view = MapView()
@@ -282,7 +442,9 @@ class MainWindow(QMainWindow):
         overlay_body = QHBoxLayout()
         overlay_body.setSpacing(14)
 
-        slider_column = QVBoxLayout()
+        self.map_height_panel = QWidget()
+        slider_column = QVBoxLayout(self.map_height_panel)
+        slider_column.setContentsMargins(0, 0, 0, 0)
         slider_column.addWidget(QLabel("Height"))
         self.map_height_slider = QSlider(Qt.Vertical)
         self.map_height_slider.setMinimum(0)
@@ -299,7 +461,7 @@ class MainWindow(QMainWindow):
         self.map_height_level_label = QLabel("Level 1")
         slider_column.addWidget(self.map_height_value_label, alignment=Qt.AlignHCenter)
         slider_column.addWidget(self.map_height_level_label, alignment=Qt.AlignHCenter)
-        overlay_body.addLayout(slider_column)
+        overlay_body.addWidget(self.map_height_panel)
 
         legend_column = QVBoxLayout()
         self.map_legend_title = QLabel("DBZ")
@@ -485,48 +647,145 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.log_panel.log(f"❌ CAPPI error: {e}")
 
-    # ---------------- PPI ----------------
-    def left_panel_run_ppi(self):
+    def left_panel_run_correction(self):
 
-        file = QFileDialog.getOpenFileName(self, "Select NC File", "", "*.nc")[0]
+        input_file = self.left_panel.correction_in.text().strip()
+        output_target = self.left_panel.correction_out.text().strip()
 
-        if not file:
+        if not input_file:
+            self.log_panel.log("❌ Select an input radar file for clutter removal")
+            return
+
+        if not output_target:
+            self.log_panel.log("❌ Select an output folder for clutter removal")
             return
 
         try:
-            import pyiwr
+            from core.clutter import remove_clutter
 
-            self.log_panel.log("📡 Generating PPI...")
+            self.log_panel.log("🧹 Running clutter removal...")
+            output_file = remove_clutter(input_file, output_target)
+            self.log_panel.log(
+                f"✅ Clutter-removed radar saved to:\n{output_file}"
+            )
+        except Exception as e:
+            self.log_panel.log(
+                f"❌ Clutter removal error: {self.format_dependency_error(e)}"
+            )
 
-            radar = pyiwr.correctednc(file)
-            dbz = radar['DBZ'][0]
+    def populate_ppi_metadata(self, filename):
 
-            self.display(dbz)
+        if not filename:
+            return
 
-            self.log_panel.log("✅ PPI displayed")
+        try:
+            from core.ppi import inspect_ppi_input
+
+            metadata = inspect_ppi_input(filename)
+            self.left_panel.set_ppi_metadata(
+                metadata["sweeps"],
+                metadata["suggested_resolution_km"],
+            )
+            self.log_panel.log(
+                f"ℹ PPI sweeps loaded from {os.path.basename(filename)}"
+            )
+        except Exception as e:
+            self.left_panel.set_ppi_metadata([], 1.0)
+            self.log_panel.log(
+                f"❌ Could not inspect radar file for PPI: {self.format_dependency_error(e)}"
+            )
+
+    # ---------------- PPI ----------------
+    def left_panel_run_ppi(self):
+        input_file = self.left_panel.ppi_in.text().strip()
+        output_target = self.left_panel.ppi_out.text().strip()
+        resolution_km = float(self.left_panel.ppi_resolution.value())
+        sweep_index = int(self.left_panel.ppi_sweep_combo.currentData())
+
+        if not input_file:
+            self.log_panel.log("❌ Select an input radar file for PPI")
+            return
+
+        if not output_target:
+            self.log_panel.log("❌ Select an output folder for PPI")
+            return
+
+        if sweep_index < 0:
+            self.log_panel.log("❌ Select a sweep from the dropdown")
+            return
+
+        try:
+            from core.ppi import generate_ppi_geotiff
+
+            self.log_panel.log(
+                f"📡 Generating PPI GeoTIFF from sweep {sweep_index} at {resolution_km:.2f} km resolution..."
+            )
+
+            result = generate_ppi_geotiff(
+                input_file,
+                output_target,
+                sweep_index=sweep_index,
+                resolution_km=resolution_km,
+            )
+            self.dataset_panel.add_dataset_item(
+                result["output_path"],
+                emit_signal=False,
+            )
+            self.log_panel.log(
+                f"✅ PPI GeoTIFF saved to:\n{result['output_path']}"
+            )
+            self.log_panel.log(
+                f"ℹ Sweep {result['sweep_index']} ({result['angle_deg']:.2f} deg) rendered at {result['resolution_km']:.2f} km"
+            )
 
         except Exception as e:
             self.log_panel.log(f"❌ PPI error: {self.format_dependency_error(e)}")
 
     # ---------------- RAINFALL ----------------
     def left_panel_run_rain(self):
+        input_file = self.left_panel.rain_in.text().strip()
+        output_target = self.left_panel.rain_out.text().strip()
+        a = float(self.left_panel.rain_a.value())
+        b = float(self.left_panel.rain_b.value())
+        height_km = float(self.left_panel.rain_height.value())
 
-        if self.xg is None:
-            self.log_panel.log("❌ Run grid first")
+        if not input_file:
+            self.log_panel.log("❌ Select an input gridded NetCDF file")
+            return
+
+        if not output_target:
+            self.log_panel.log("❌ Select an output folder for rain conversion")
             return
 
         try:
-            self.log_panel.log("🌧 Computing rainfall (Marshall-Palmer)...")
+            from core.rainfall import convert_grid_to_rain
 
-            dbz = generate_cappi(self.xg)
-            rain = marshall_palmer(dbz)
+            self.log_panel.log(
+                f"🌧 Computing rainfall from gridded DBZ at {height_km:.2f} km..."
+            )
 
-            self.display(rain)
-
-            self.log_panel.log("✅ Rainfall displayed")
+            result = convert_grid_to_rain(
+                input_file,
+                output_target,
+                a=a,
+                b=b,
+                height_km=height_km,
+            )
+            self.dataset_panel.add_dataset_item(
+                result["output_path"],
+                emit_signal=False,
+            )
+            self.log_panel.log(
+                f"✅ Rainfall GeoTIFF saved to:\n{result['output_path']}"
+            )
+            self.log_panel.log(
+                f"ℹ Converted DBZ at height {result['height_km']:.2f} km using a={a:.4f}, b={b:.4f}"
+            )
 
         except Exception as e:
-            self.log_panel.log(f"❌ Rainfall error: {e}")
+            self.log_panel.log(
+                f"❌ Rainfall error: {self.format_dependency_error(e)}"
+            )
 
     # ---------------- 3D ----------------
     def left_panel_run_3d(self):
@@ -565,6 +824,17 @@ class MainWindow(QMainWindow):
         self.map_view.add_dataset(filename)
         self.map_view.show_only_dataset(filename)
 
+        if self.try_open_raster_dataset(filename):
+            if log_selection:
+                self.log_panel.log(
+                    "🗺 Loaded raster output in the map view"
+                )
+            else:
+                self.log_panel.log(
+                    "🗺 Opened raster output in the map view"
+                )
+            return
+
         if self.try_open_grid_dataset(filename):
             if log_selection:
                 self.log_panel.log(
@@ -578,7 +848,7 @@ class MainWindow(QMainWindow):
 
         if log_selection:
             self.log_panel.log(
-                "ℹ Automatic section visualization is available for gridded NetCDF datasets."
+                "ℹ Automatic visualization is available for gridded NetCDF and GeoTIFF datasets."
             )
     
     
@@ -632,11 +902,12 @@ class MainWindow(QMainWindow):
         QToolBox::tab {
             background: #1f2937;
             color: #f9fafb;
-            padding: 20px;
+            padding: 14px 16px;
             margin: 4px;
             border-radius: 8px;
             font-weight: bold;
-            font-size: 14px;
+            font-size: 15px;
+            min-height: 38px;
         }
 
         QToolBox::tab:selected {
@@ -677,10 +948,13 @@ class MainWindow(QMainWindow):
 
         QToolBox::tab {
             background: #1e293b;
-            padding: 10px;
+            color: #f9fafb;
+            padding: 14px 16px;
             margin: 3px;
             border-radius: 6px;
             font-weight: bold;
+            font-size: 15px;
+            min-height: 38px;
         }
 
         QToolBox::tab:selected {
@@ -822,9 +1096,12 @@ class MainWindow(QMainWindow):
         self.map_height_slider.setMaximum(0)
         self.map_height_slider.setValue(0)
         self.map_height_slider.blockSignals(False)
+        self.map_height_panel.show()
 
         self.map_height_value_label.setText("0.00 km")
         self.map_height_level_label.setText("Level 1")
+        self.map_legend_title.setText("Value")
+        self.map_scale_widget.set_scale("turbo", 0.0, 1.0)
         self.info_height_label.setText("0.00 km")
         self.info_height_level_label.setText("Level 1")
         self.info_overlay_status_label.setText("Load a grid to view sections.")
@@ -832,6 +1109,53 @@ class MainWindow(QMainWindow):
         self.info_side_label.setText("Side slice = -")
         self.info_pixel_label.setText("Pixel = -")
         self.info_hint_label.setText("Move over the basemap to update the sections.")
+
+    def show_raster_overlay(self, raster_path, overlay):
+
+        self.clear_active_grid_view()
+        self.current_grid_path = raster_path
+        self.map_view.add_dataset(raster_path)
+        self.map_view.show_only_dataset(raster_path)
+        self.map_view.set_grid_plan_overlay(
+            raster_path,
+            overlay["image_url"],
+            overlay["bounds"],
+            opacity=0.82,
+            fit=True,
+        )
+        self.update_map_overlay_scale(overlay)
+        self.map_layer_combo.blockSignals(True)
+        self.map_layer_combo.clear()
+        self.map_layer_combo.addItem(overlay.get("field_name", "Raster"))
+        self.map_layer_combo.setCurrentIndex(0)
+        self.map_layer_combo.blockSignals(False)
+        self.map_height_slider.blockSignals(True)
+        self.map_height_slider.setMaximum(0)
+        self.map_height_slider.setValue(0)
+        self.map_height_slider.blockSignals(False)
+        self.map_height_panel.hide()
+        self.map_overlay_panel.show()
+        self.top_center_splitter.setSizes([980, 0, 260])
+        self.center_splitter.setSizes([1, 0])
+
+    def try_open_raster_dataset(self, filename):
+
+        if not filename.lower().endswith((".tif", ".tiff")):
+            return False
+
+        try:
+            from core.rainfall import build_raster_overlay
+
+            overlay = build_raster_overlay(filename)
+        except Exception as error:
+            self.log_panel.log(
+                f"⚠ Could not open raster dataset: "
+                f"{self.format_dependency_error(error)}"
+            )
+            return False
+
+        self.show_raster_overlay(filename, overlay)
+        return True
 
     def open_grid_viewer(self, grid, title, dataset_path=None):
 
@@ -1007,6 +1331,7 @@ class MainWindow(QMainWindow):
         self.map_height_slider.setMaximum(max(self.grid_viewer.nz - 1, 0))
         self.map_height_slider.setValue(int(state["height_index"]))
         self.map_height_slider.blockSignals(False)
+        self.map_height_panel.show()
 
         self.map_height_value_label.setText(display_state["height_text"])
         self.map_height_level_label.setText(display_state["height_level_text"])
@@ -1034,9 +1359,23 @@ class MainWindow(QMainWindow):
         cmap_name = overlay.get("cmap_name", "turbo")
         vmin = float(overlay.get("vmin", 0.0))
         vmax = float(overlay.get("vmax", 1.0))
+        stretch = overlay.get("stretch", "linear")
+        gamma = float(overlay.get("gamma", 1.0))
+        stretch_factor = float(overlay.get("stretch_factor", 1.0))
+        stretch_values = overlay.get("stretch_values", [vmin, vmax])
+        stretch_positions = overlay.get("stretch_positions", [0.0, 1.0])
 
         self.map_legend_title.setText(field_name)
-        self.map_scale_widget.set_scale(cmap_name, vmin, vmax)
+        self.map_scale_widget.set_scale(
+            cmap_name,
+            vmin,
+            vmax,
+            stretch=stretch,
+            gamma=gamma,
+            stretch_factor=stretch_factor,
+            stretch_values=stretch_values,
+            stretch_positions=stretch_positions,
+        )
 
     def update_plan_overlay(self, overlay):
 
