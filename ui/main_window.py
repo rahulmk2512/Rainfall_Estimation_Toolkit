@@ -13,9 +13,6 @@ from ui.dataset_panel import DatasetPanel
 from ui.grid_viewer import GridViewer
 from map.map_view import MapView
 
-from core.cappi import generate_cappi
-
-
 class ColorScaleWidget(QWidget):
 
     def __init__(self, parent=None):
@@ -630,22 +627,49 @@ class MainWindow(QMainWindow):
 
     # ---------------- CAPPI ----------------
     def left_panel_run_cappi(self):
+        input_file = self.left_panel.cappi_in.text().strip()
+        output_target = self.left_panel.cappi_out.text().strip()
+        height_km = float(self.left_panel.altitude.value())
 
-        if self.xg is None:
-            self.log_panel.log("❌ Run grid first")
+        if not input_file:
+            self.log_panel.log("❌ Select an input gridded NetCDF file for CAPPI")
+            return
+
+        if not output_target:
+            self.log_panel.log("❌ Select an output GeoTIFF path for CAPPI")
             return
 
         try:
-            self.log_panel.log("📡 Generating CAPPI...")
+            from core.cappi import convert_grid_to_cappi
 
-            dbz = generate_cappi(self.xg)
+            self.log_panel.log(
+                f"📡 Generating CAPPI GeoTIFF at {height_km:.2f} km..."
+            )
 
-            self.display(dbz)
-
-            self.log_panel.log("✅ CAPPI displayed")
+            result = convert_grid_to_cappi(
+                input_file,
+                output_target,
+                height_km=height_km,
+            )
+            self.dataset_panel.add_dataset_item(
+                result["output_path"],
+                emit_signal=False,
+            )
+            self.focus_dataset(
+                result["output_path"],
+                log_selection=False,
+            )
+            self.log_panel.log(
+                f"✅ CAPPI GeoTIFF saved to:\n{result['output_path']}"
+            )
+            self.log_panel.log(
+                f"ℹ CAPPI extracted from {os.path.basename(input_file)} at {result['height_km']:.2f} km"
+            )
 
         except Exception as e:
-            self.log_panel.log(f"❌ CAPPI error: {e}")
+            self.log_panel.log(
+                f"❌ CAPPI error: {self.format_dependency_error(e)}"
+            )
 
     def left_panel_run_correction(self):
 
@@ -694,6 +718,33 @@ class MainWindow(QMainWindow):
             self.log_panel.log(
                 f"❌ Could not inspect radar file for PPI: {self.format_dependency_error(e)}"
             )
+
+    def populate_cappi_metadata(self, filename, log_message=True):
+
+        if not filename:
+            self.left_panel.set_cappi_height_range(0.0, 50.0)
+            return
+
+        try:
+            from core.cappi import inspect_grid_height_range
+
+            metadata = inspect_grid_height_range(filename)
+            self.left_panel.set_cappi_height_range(
+                metadata["min_height_km"],
+                metadata["max_height_km"],
+            )
+            if log_message:
+                self.log_panel.log(
+                    f"ℹ CAPPI height range loaded: "
+                    f"{metadata['min_height_km']:.2f} to {metadata['max_height_km']:.2f} km"
+                )
+        except Exception as e:
+            self.left_panel.set_cappi_height_range(0.0, 50.0)
+            if log_message:
+                self.log_panel.log(
+                    f"❌ Could not inspect grid file for CAPPI: "
+                    f"{self.format_dependency_error(e)}"
+                )
 
     # ---------------- PPI ----------------
     def left_panel_run_ppi(self):
@@ -1215,6 +1266,14 @@ class MainWindow(QMainWindow):
         self.grid_viewer.show()
         self.front_viewer.show()
         self.map_overlay_panel.show()
+
+        if self.current_grid_path:
+            self.left_panel.cappi_in.setText(self.current_grid_path)
+            self.populate_cappi_metadata(
+                self.current_grid_path,
+                log_message=False,
+            )
+            self.left_panel.rain_in.setText(self.current_grid_path)
 
         self.grid_viewer.refresh_view()
         self.handle_side_view_state_changed(self.grid_viewer.get_view_state())

@@ -149,26 +149,7 @@ class LeftPanel(QWidget):
 
         ppi_widget = self.build_ppi_widget()
 
-        cappi_widget = QWidget()
-        cappi_layout = QVBoxLayout()
-
-        self.cappi_in = QLineEdit()
-        self.cappi_out = QLineEdit()
-        self.altitude = QDoubleSpinBox()
-        self.altitude.setValue(2.0)
-
-        cappi_layout.addWidget(QLabel("Input"))
-        cappi_layout.addWidget(self.cappi_in)
-        cappi_layout.addWidget(QLabel("Output"))
-        cappi_layout.addWidget(self.cappi_out)
-        cappi_layout.addWidget(QLabel("Altitude (km)"))
-        cappi_layout.addWidget(self.altitude)
-
-        btn_cappi = QPushButton("Run CAPPI")
-        btn_cappi.clicked.connect(self.run_cappi)
-        cappi_layout.addWidget(btn_cappi)
-
-        cappi_widget.setLayout(cappi_layout)
+        cappi_widget = self.build_cappi_widget()
 
         self.toolbox.addItem(download_widget, "Download")
         self.toolbox.addItem(grid_widget, "Grid Conversion")
@@ -423,6 +404,48 @@ class LeftPanel(QWidget):
         widget.setLayout(layout)
         return widget
 
+    def build_cappi_widget(self):
+
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        self.cappi_in = QLineEdit()
+        self.cappi_in.editingFinished.connect(self.load_cappi_metadata_from_input)
+        cappi_in_btn = QPushButton("Browse")
+        cappi_in_btn.clicked.connect(self.select_cappi_input_file)
+        cappi_input_row = QHBoxLayout()
+        cappi_input_row.addWidget(self.cappi_in)
+        cappi_input_row.addWidget(cappi_in_btn)
+
+        self.cappi_out = QLineEdit()
+        cappi_out_btn = QPushButton("Browse")
+        cappi_out_btn.clicked.connect(self.select_cappi_output_file)
+        cappi_output_row = QHBoxLayout()
+        cappi_output_row.addWidget(self.cappi_out)
+        cappi_output_row.addWidget(cappi_out_btn)
+
+        self.altitude = QDoubleSpinBox()
+        self.altitude.setRange(0.0, 50.0)
+        self.altitude.setDecimals(2)
+        self.altitude.setSuffix(" km")
+        self.altitude.setValue(2.0)
+        self.cappi_height_hint = QLabel("Available height range: 0.00 km to 50.00 km")
+
+        btn_cappi = QPushButton("Run CAPPI")
+        btn_cappi.clicked.connect(self.run_cappi)
+
+        layout.addWidget(QLabel("Input Gridded File"))
+        layout.addLayout(cappi_input_row)
+        layout.addWidget(QLabel("Output GeoTIFF"))
+        layout.addLayout(cappi_output_row)
+        layout.addWidget(QLabel("Height"))
+        layout.addWidget(self.altitude)
+        layout.addWidget(self.cappi_height_hint)
+        layout.addWidget(btn_cappi)
+
+        widget.setLayout(layout)
+        return widget
+
     def select_ppi_input_file(self):
 
         filename = QFileDialog.getOpenFileName(
@@ -437,6 +460,68 @@ class LeftPanel(QWidget):
 
         self.ppi_in.setText(filename)
         self.parent.populate_ppi_metadata(filename)
+
+    def select_cappi_output_file(self):
+
+        filename = QFileDialog.getSaveFileName(
+            self,
+            "Save CAPPI GeoTIFF",
+            self.cappi_out.text().strip() or "cappi_output.tif",
+            "GeoTIFF Files (*.tif *.tiff);;All Files (*)"
+        )[0]
+
+        if filename:
+            self.cappi_out.setText(filename)
+
+    def select_cappi_input_file(self):
+
+        filename = QFileDialog.getOpenFileName(
+            self,
+            "Select Gridded NetCDF File",
+            "",
+            "NetCDF Grid Files (*.nc *.nc4);;All Files (*)"
+        )[0]
+
+        if not filename:
+            return
+
+        self.cappi_in.setText(filename)
+        self.parent.populate_cappi_metadata(filename)
+
+    def load_cappi_metadata_from_input(self):
+
+        filename = self.cappi_in.text().strip()
+
+        if not filename:
+            self.set_cappi_height_range(0.0, 50.0)
+            return
+
+        if os.path.isfile(filename):
+            self.parent.populate_cappi_metadata(filename)
+            return
+
+        self.set_cappi_height_range(0.0, 50.0)
+
+    def set_cappi_height_range(self, min_height_km, max_height_km):
+
+        min_height_km = float(min_height_km)
+        max_height_km = float(max_height_km)
+
+        if max_height_km < min_height_km:
+            min_height_km, max_height_km = max_height_km, min_height_km
+
+        self.altitude.blockSignals(True)
+        self.altitude.setRange(min_height_km, max_height_km)
+        self.altitude.setValue(
+            min(
+                max(self.altitude.value(), min_height_km),
+                max_height_km,
+            )
+        )
+        self.altitude.blockSignals(False)
+        self.cappi_height_hint.setText(
+            f"Available height range: {min_height_km:.2f} km to {max_height_km:.2f} km"
+        )
 
     def load_ppi_metadata_from_input(self):
 

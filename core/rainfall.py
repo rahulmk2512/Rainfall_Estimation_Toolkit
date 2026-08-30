@@ -445,6 +445,8 @@ def build_raster_overlay(path, cmap_name="turbo"):
 
     if "_ppi_" in file_name:
         field_name = "PPI DBZ"
+    elif "_cappi_" in file_name:
+        field_name = "CAPPI DBZ"
     elif "_rain_" in file_name:
         field_name = "Rain Rate (mm/hr)"
     else:
