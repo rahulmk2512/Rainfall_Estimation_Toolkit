@@ -182,8 +182,10 @@ class LeftPanel(QWidget):
         Hi_layout.addWidget(inp_btn)
         
         self.Resxy = QDoubleSpinBox()
-        self.Resxy.setRange(1,100)
-        self.Resxy.setValue(1)
+        self.Resxy.setRange(0.1, 100.0)
+        self.Resxy.setDecimals(2)
+        self.Resxy.setSingleStep(0.1)
+        self.Resxy.setValue(1.0)
         self.Resxy.setSuffix("kms")       
         
         self.Resz = QDoubleSpinBox()
