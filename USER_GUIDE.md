@@ -525,7 +525,7 @@ For complete instructions on using the application, see:
 
 📥 **Download User Manual (PDF)**
 
-[📥 Download User Manual (PDF)](docs/USER_GUIDE.pdf)
+[📥 Download User Manual (PDF)](User_guide.pdf)
 
 
 
