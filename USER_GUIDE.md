@@ -515,4 +515,16 @@ When reporting an issue, please provide:
 * Steps performed
 * Error message from the Log Panel
 
+## Documentation
+
+📖 **Online User Guide**
+
+For complete instructions on using the application, see:
+
+[View the User Guide](docs/USER_GUIDE.md)
+
+📥 **Download User Manual (PDF)**
+
+[Download the Rainfall Estimation Toolkit User Guide (PDF)](docs/Documentation_User guide.pdf)
+
 
