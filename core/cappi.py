@@ -1,10 +1,139 @@
+import os
+
 import numpy as np
 
+from core.rainfall import (
+    get_geographic_grid,
+    get_raster_bounds,
+    load_grid_dataset,
+    prepare_dbz_volume,
+    _write_geotiff,
+)
+
+
 def generate_cappi(xg, level=4):
-    dbz = xg['DBZ'].values
 
-    if dbz.ndim != 4:
-        raise ValueError("Expected DBZ data with shape [time, level, y, x]")
+    field_name, z_dim, _y_dim, _x_dim, volume = prepare_dbz_volume(xg)
+    z_axis = _get_height_axis(xg, z_dim, volume.shape[0])
+    level_index = _find_height_index(z_axis, level)
+    return volume[level_index]
 
-    level_index = max(0, min(int(level), dbz.shape[1] - 1))
-    return dbz[0, level_index, :, :]
+
+def convert_grid_to_cappi(input_path, output_target, height_km=2.0):
+
+    if not input_path:
+        raise ValueError("Select an input gridded file.")
+
+    dataset = load_grid_dataset(os.path.abspath(input_path))
+    field_name, z_dim, y_dim, x_dim, volume = prepare_dbz_volume(dataset)
+    z_axis = _get_height_axis(dataset, z_dim, volume.shape[0])
+
+    if z_axis.size == 0:
+        raise ValueError("The grid does not contain a valid height axis.")
+
+    height_index = _find_height_index(z_axis, height_km)
+    cappi = np.asarray(volume[height_index], dtype=np.float32)
+
+    lat_grid, lon_grid = get_geographic_grid(dataset, y_dim, x_dim)
+    if lat_grid is None or lon_grid is None:
+        raise ValueError(
+            "The gridded file does not contain usable latitude/longitude coordinates."
+        )
+
+    bounds = get_raster_bounds(lat_grid, lon_grid)
+    resolved_height = float(z_axis[height_index])
+    output_path = _resolve_output_path(input_path, output_target, resolved_height)
+
+    try:
+        _write_geotiff(output_path, cappi, bounds)
+    except PermissionError:
+        output_path = _fallback_output_path(input_path, resolved_height)
+        _write_geotiff(output_path, cappi, bounds)
+
+    return {
+        "output_path": output_path,
+        "height_km": resolved_height,
+        "height_index": int(height_index),
+        "cappi": cappi,
+        "field_name": field_name,
+        "bounds": bounds,
+    }
+
+
+def inspect_grid_height_range(input_path):
+
+    if not input_path:
+        raise ValueError("Select an input gridded file.")
+
+    dataset = load_grid_dataset(os.path.abspath(input_path))
+    _field_name, z_dim, _y_dim, _x_dim, volume = prepare_dbz_volume(dataset)
+    z_axis = _get_height_axis(dataset, z_dim, volume.shape[0])
+
+    if z_axis.size == 0:
+        raise ValueError("The grid does not contain a valid height axis.")
+
+    finite = np.asarray(z_axis, dtype=float)
+    finite = finite[np.isfinite(finite)]
+
+    if finite.size == 0:
+        raise ValueError("The grid height axis does not contain finite values.")
+
+    return {
+        "min_height_km": float(np.nanmin(finite)),
+        "max_height_km": float(np.nanmax(finite)),
+        "levels": int(z_axis.size),
+    }
+
+
+def _get_height_axis(dataset, z_dim, size):
+
+    if z_dim in dataset.coords:
+        axis = np.asarray(dataset[z_dim].values, dtype=float).reshape(-1)
+    else:
+        axis = np.arange(size, dtype=float)
+
+    if axis.size != size:
+        axis = np.arange(size, dtype=float)
+
+    if axis.size and np.nanmax(np.abs(axis)) > 100.0:
+        axis = axis / 1000.0
+
+    return axis
+
+
+def _find_height_index(z_axis, height_km):
+
+    return int(np.nanargmin(np.abs(np.asarray(z_axis, dtype=float) - float(height_km))))
+
+
+def _resolve_output_path(input_path, output_target, height_km):
+
+    if not output_target:
+        raise ValueError("Select an output GeoTIFF path.")
+
+    output_target = os.path.abspath(output_target)
+    root, ext = os.path.splitext(output_target)
+
+    if ext.lower() in {".tif", ".tiff"}:
+        output_dir = os.path.dirname(output_target)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+        return output_target
+
+    os.makedirs(output_target, exist_ok=True)
+    base_name = os.path.splitext(os.path.basename(input_path))[0]
+    safe_height = str(round(float(height_km), 2)).replace(".", "p")
+    return os.path.join(output_target, f"{base_name}_cappi_{safe_height}km.tif")
+
+
+def _fallback_output_path(input_path, height_km):
+
+    fallback_dir = os.path.abspath(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "generated_cappi",
+        )
+    )
+    os.makedirs(fallback_dir, exist_ok=True)
+    return _resolve_output_path(input_path, fallback_dir, height_km)
