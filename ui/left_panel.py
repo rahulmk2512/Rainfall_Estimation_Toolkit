@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 
 from PyQt5.QtCore import QThread, pyqtSignal
@@ -21,6 +22,9 @@ from PyQt5.QtWidgets import (
 from core.download import prepare_download, run_download_plan
 
 
+PPI_DEFAULT_RESOLUTION_KM = 0.5
+
+
 class LeftPanel(QWidget):
     def __init__(self, parent):
         super().__init__()
@@ -29,12 +33,66 @@ class LeftPanel(QWidget):
         self.prepare_thread = None
         self.thread = None
         self.dialog = None
+        self.setObjectName("leftPanel")
 
         layout = QVBoxLayout()
         layout.setSpacing(10)
         layout.setContentsMargins(10, 10, 10, 10)
 
+        self.setStyleSheet("""
+            QWidget#leftPanel QLabel {
+                color: #f8fafc;
+                background: transparent;
+                font-weight: 600;
+            }
+            QWidget#leftPanel QToolBox {
+                background-color: rgba(15, 23, 42, 0.98);
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 12px;
+            }
+            QWidget#leftPanel QToolBox::tab {
+                background: #1e293b;
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 8px;
+                padding: 14px 16px;
+                font-weight: bold;
+                font-size: 15px;
+                min-height: 38px;
+            }
+            QWidget#leftPanel QToolBox::tab:selected {
+                background: #334155;
+                color: #ffffff;
+                border-left: 3px solid #38bdf8;
+            }
+        """)
+
         self.toolbox = QToolBox()
+        self.toolbox.setObjectName("leftToolbox")
+        self.toolbox.setStyleSheet("""
+            QToolBox {
+                background-color: rgba(15, 23, 42, 0.98);
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 12px;
+            }
+            QToolBox::tab {
+                background: #1e293b;
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 8px;
+                padding: 14px 16px;
+                font-weight: bold;
+                font-size: 15px;
+                min-height: 38px;
+            }
+            QToolBox::tab:selected {
+                background: #334155;
+                color: #ffffff;
+                border-left: 3px solid #38bdf8;
+            }
+        """)
 
         download_widget = QWidget()
         d_layout = QVBoxLayout()
@@ -79,53 +137,23 @@ class LeftPanel(QWidget):
         download_widget.setLayout(d_layout)
 
         grid_widget = self.simple_grid_widget(self.run_raster)
-        correction_widget = self.simple_io_widget(self.run_correction)
-        rain_widget = self.simple_io_widget(self.run_rain)
+        correction_widget = self.build_file_io_widget(
+            self.run_correction,
+            "correction_in",
+            "correction_out",
+            input_dialog_title="Select Radar File",
+            output_dialog_title="Select Output Folder",
+            run_button_text="Run Clutter Removal",
+        )
+        rain_widget = self.build_rain_widget()
 
-        ppi_widget = QWidget()
-        ppi_layout = QVBoxLayout()
+        ppi_widget = self.build_ppi_widget()
 
-        self.ppi_in = QLineEdit()
-        self.ppi_out = QLineEdit()
-        self.sweep = QSpinBox()
-
-        ppi_layout.addWidget(QLabel("Input"))
-        ppi_layout.addWidget(self.ppi_in)
-        ppi_layout.addWidget(QLabel("Output"))
-        ppi_layout.addWidget(self.ppi_out)
-        ppi_layout.addWidget(QLabel("Sweep Number"))
-        ppi_layout.addWidget(self.sweep)
-
-        btn_ppi = QPushButton("Run PPI")
-        btn_ppi.clicked.connect(self.run_ppi)
-        ppi_layout.addWidget(btn_ppi)
-
-        ppi_widget.setLayout(ppi_layout)
-
-        cappi_widget = QWidget()
-        cappi_layout = QVBoxLayout()
-
-        self.cappi_in = QLineEdit()
-        self.cappi_out = QLineEdit()
-        self.altitude = QDoubleSpinBox()
-        self.altitude.setValue(2.0)
-
-        cappi_layout.addWidget(QLabel("Input"))
-        cappi_layout.addWidget(self.cappi_in)
-        cappi_layout.addWidget(QLabel("Output"))
-        cappi_layout.addWidget(self.cappi_out)
-        cappi_layout.addWidget(QLabel("Altitude (km)"))
-        cappi_layout.addWidget(self.altitude)
-
-        btn_cappi = QPushButton("Run CAPPI")
-        btn_cappi.clicked.connect(self.run_cappi)
-        cappi_layout.addWidget(btn_cappi)
-
-        cappi_widget.setLayout(cappi_layout)
+        cappi_widget = self.build_cappi_widget()
 
         self.toolbox.addItem(download_widget, "Download")
         self.toolbox.addItem(grid_widget, "Grid Conversion")
-        self.toolbox.addItem(correction_widget, "Correction")
+        self.toolbox.addItem(correction_widget, "Clutter Removal")
         self.toolbox.addItem(rain_widget, "Convert to Rain")
         self.toolbox.addItem(ppi_widget, "PPI")
         self.toolbox.addItem(cappi_widget, "CAPPI")
@@ -154,8 +182,10 @@ class LeftPanel(QWidget):
         Hi_layout.addWidget(inp_btn)
         
         self.Resxy = QDoubleSpinBox()
-        self.Resxy.setRange(1,100)
-        self.Resxy.setValue(1)
+        self.Resxy.setRange(0.1, 100.0)
+        self.Resxy.setDecimals(2)
+        self.Resxy.setSingleStep(0.1)
+        self.Resxy.setValue(1.0)
         self.Resxy.setSuffix("kms")       
         
         self.Resz = QDoubleSpinBox()
@@ -205,9 +235,25 @@ class LeftPanel(QWidget):
         out = QLineEdit()
         
         inp_btn= QPushButton("Browse")
-        inp_btn.clicked.connect(self.select_inp_folder)
+        inp_btn.clicked.connect(
+            lambda: inp.setText(
+                QFileDialog.getOpenFileName(
+                    self,
+                    "Select Input File",
+                    "",
+                    "NetCDF Files (*.nc *.nc4);;All Files (*)"
+                )[0]
+            )
+        )
         Out_btn= QPushButton("Browse")
-        Out_btn.clicked.connect(self.select_out_folder)
+        Out_btn.clicked.connect(
+            lambda: out.setText(
+                QFileDialog.getExistingDirectory(
+                    self,
+                    "Select Output Folder",
+                )
+            )
+        )
 
         Hi_layout=QHBoxLayout()
         Hi_layout.addWidget(inp)
@@ -218,15 +264,7 @@ class LeftPanel(QWidget):
         Ho_layout.addWidget(Out_btn)
        
         btn = QPushButton("Run")
-        btn.clicked.connect(
-            lambda: run_func(
-             grid_shape=(
-                 self.Resz.value(),  # Z
-                 self.Resy.value(),  # Y
-                 self.Resx.value()   # X
-                )
-            )
-        )
+        btn.clicked.connect(run_func)
 
         layout.addWidget(QLabel("Input"))
         layout.addWidget(inp)
@@ -242,12 +280,343 @@ class LeftPanel(QWidget):
         widget.setLayout(layout)
         return widget
 
-    def select_inp_folder(self):
-        folder = QFileDialog.getExistingDirectory(self)
-        inp.setText(folder)
-    def select_out_folder(self):
-        folder = QFileDialog.getExistingDirectory(self)
-        out.setText(folder)
+    def build_rain_widget(self):
+
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        self.rain_in = QLineEdit()
+        rain_in_btn = QPushButton("Browse")
+        rain_in_btn.clicked.connect(
+            lambda: self.rain_in.setText(
+                QFileDialog.getOpenFileName(
+                    self,
+                    "Select Gridded NetCDF File",
+                    "",
+                    "NetCDF Grid Files (*.nc *.nc4);;All Files (*)"
+                )[0]
+            )
+        )
+        rain_input_row = QHBoxLayout()
+        rain_input_row.addWidget(self.rain_in)
+        rain_input_row.addWidget(rain_in_btn)
+
+        self.rain_out = QLineEdit()
+        rain_out_btn = QPushButton("Browse")
+        rain_out_btn.clicked.connect(
+            lambda: self.rain_out.setText(
+                QFileDialog.getExistingDirectory(
+                    self,
+                    "Select Output Folder",
+                )
+            )
+        )
+        rain_output_row = QHBoxLayout()
+        rain_output_row.addWidget(self.rain_out)
+        rain_output_row.addWidget(rain_out_btn)
+
+        self.rain_a = QDoubleSpinBox()
+        self.rain_a.setRange(0.0001, 1000000.0)
+        self.rain_a.setDecimals(4)
+        self.rain_a.setValue(200.0)
+
+        self.rain_b = QDoubleSpinBox()
+        self.rain_b.setRange(0.0001, 100.0)
+        self.rain_b.setDecimals(4)
+        self.rain_b.setValue(1.6)
+
+        self.rain_height = QDoubleSpinBox()
+        self.rain_height.setRange(0.0, 50.0)
+        self.rain_height.setDecimals(2)
+        self.rain_height.setSuffix(" km")
+        self.rain_height.setValue(2.0)
+
+        run_btn = QPushButton("Run Rain Conversion")
+        run_btn.clicked.connect(self.run_rain)
+
+        layout.addWidget(QLabel("Input Gridded File"))
+        layout.addLayout(rain_input_row)
+        layout.addWidget(QLabel("Output Folder"))
+        layout.addLayout(rain_output_row)
+        layout.addWidget(QLabel("Coefficient a"))
+        layout.addWidget(self.rain_a)
+        layout.addWidget(QLabel("Coefficient b"))
+        layout.addWidget(self.rain_b)
+        layout.addWidget(QLabel("Height"))
+        layout.addWidget(self.rain_height)
+        layout.addWidget(run_btn)
+
+        widget.setLayout(layout)
+        return widget
+
+    def build_ppi_widget(self):
+
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        self.ppi_in = QLineEdit()
+        self.ppi_in.editingFinished.connect(self.load_ppi_metadata_from_input)
+        ppi_in_btn = QPushButton("Browse")
+        ppi_in_btn.clicked.connect(self.select_ppi_input_file)
+        ppi_input_row = QHBoxLayout()
+        ppi_input_row.addWidget(self.ppi_in)
+        ppi_input_row.addWidget(ppi_in_btn)
+
+        self.ppi_out = QLineEdit()
+        ppi_out_btn = QPushButton("Browse")
+        ppi_out_btn.clicked.connect(
+            lambda: self.ppi_out.setText(
+                QFileDialog.getExistingDirectory(
+                    self,
+                    "Select Output Folder",
+                )
+            )
+        )
+        ppi_output_row = QHBoxLayout()
+        ppi_output_row.addWidget(self.ppi_out)
+        ppi_output_row.addWidget(ppi_out_btn)
+
+        self.ppi_resolution = QDoubleSpinBox()
+        self.ppi_resolution.setRange(0.1, 20.0)
+        self.ppi_resolution.setDecimals(2)
+        self.ppi_resolution.setSuffix(" km")
+        self.ppi_resolution.setValue(PPI_DEFAULT_RESOLUTION_KM)
+
+        self.ppi_resolution_hint = QLabel(
+            f"Suggested horizontal resolution: {PPI_DEFAULT_RESOLUTION_KM:.2f} km"
+        )
+
+        self.ppi_sweep_combo = QComboBox()
+        self.ppi_sweep_combo.addItem("Select radar file first", -1)
+
+        run_btn = QPushButton("Run PPI")
+        run_btn.clicked.connect(self.run_ppi)
+
+        layout.addWidget(QLabel("Input Radar File"))
+        layout.addLayout(ppi_input_row)
+        layout.addWidget(QLabel("Output Folder"))
+        layout.addLayout(ppi_output_row)
+        layout.addWidget(QLabel("Horizontal Resolution"))
+        layout.addWidget(self.ppi_resolution)
+        layout.addWidget(self.ppi_resolution_hint)
+        layout.addWidget(QLabel("Sweep Number"))
+        layout.addWidget(self.ppi_sweep_combo)
+        layout.addWidget(run_btn)
+
+        widget.setLayout(layout)
+        return widget
+
+    def build_cappi_widget(self):
+
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        self.cappi_in = QLineEdit()
+        self.cappi_in.editingFinished.connect(self.load_cappi_metadata_from_input)
+        cappi_in_btn = QPushButton("Browse")
+        cappi_in_btn.clicked.connect(self.select_cappi_input_file)
+        cappi_input_row = QHBoxLayout()
+        cappi_input_row.addWidget(self.cappi_in)
+        cappi_input_row.addWidget(cappi_in_btn)
+
+        self.cappi_out = QLineEdit()
+        cappi_out_btn = QPushButton("Browse")
+        cappi_out_btn.clicked.connect(self.select_cappi_output_file)
+        cappi_output_row = QHBoxLayout()
+        cappi_output_row.addWidget(self.cappi_out)
+        cappi_output_row.addWidget(cappi_out_btn)
+
+        self.altitude = QDoubleSpinBox()
+        self.altitude.setRange(0.0, 50.0)
+        self.altitude.setDecimals(2)
+        self.altitude.setSuffix(" km")
+        self.altitude.setValue(2.0)
+        self.cappi_height_hint = QLabel("Available height range: 0.00 km to 50.00 km")
+
+        btn_cappi = QPushButton("Run CAPPI")
+        btn_cappi.clicked.connect(self.run_cappi)
+
+        layout.addWidget(QLabel("Input Gridded File"))
+        layout.addLayout(cappi_input_row)
+        layout.addWidget(QLabel("Output GeoTIFF"))
+        layout.addLayout(cappi_output_row)
+        layout.addWidget(QLabel("Height"))
+        layout.addWidget(self.altitude)
+        layout.addWidget(self.cappi_height_hint)
+        layout.addWidget(btn_cappi)
+
+        widget.setLayout(layout)
+        return widget
+
+    def select_ppi_input_file(self):
+
+        filename = QFileDialog.getOpenFileName(
+            self,
+            "Select Raw Radar File",
+            "",
+            "Radar Files (*.dwr *.nc *.nc4);;All Files (*)"
+        )[0]
+
+        if not filename:
+            return
+
+        self.ppi_in.setText(filename)
+        self.parent.populate_ppi_metadata(filename)
+
+    def select_cappi_output_file(self):
+
+        filename = QFileDialog.getSaveFileName(
+            self,
+            "Save CAPPI GeoTIFF",
+            self.cappi_out.text().strip() or "cappi_output.tif",
+            "GeoTIFF Files (*.tif *.tiff);;All Files (*)"
+        )[0]
+
+        if filename:
+            self.cappi_out.setText(filename)
+
+    def select_cappi_input_file(self):
+
+        filename = QFileDialog.getOpenFileName(
+            self,
+            "Select Gridded NetCDF File",
+            "",
+            "NetCDF Grid Files (*.nc *.nc4);;All Files (*)"
+        )[0]
+
+        if not filename:
+            return
+
+        self.cappi_in.setText(filename)
+        self.parent.populate_cappi_metadata(filename)
+
+    def load_cappi_metadata_from_input(self):
+
+        filename = self.cappi_in.text().strip()
+
+        if not filename:
+            self.set_cappi_height_range(0.0, 50.0)
+            return
+
+        if os.path.isfile(filename):
+            self.parent.populate_cappi_metadata(filename)
+            return
+
+        self.set_cappi_height_range(0.0, 50.0)
+
+    def set_cappi_height_range(self, min_height_km, max_height_km):
+
+        min_height_km = float(min_height_km)
+        max_height_km = float(max_height_km)
+
+        if max_height_km < min_height_km:
+            min_height_km, max_height_km = max_height_km, min_height_km
+
+        self.altitude.blockSignals(True)
+        self.altitude.setRange(min_height_km, max_height_km)
+        self.altitude.setValue(
+            min(
+                max(self.altitude.value(), min_height_km),
+                max_height_km,
+            )
+        )
+        self.altitude.blockSignals(False)
+        self.cappi_height_hint.setText(
+            f"Available height range: {min_height_km:.2f} km to {max_height_km:.2f} km"
+        )
+
+    def load_ppi_metadata_from_input(self):
+
+        filename = self.ppi_in.text().strip()
+
+        if not filename:
+            self.set_ppi_metadata([], PPI_DEFAULT_RESOLUTION_KM)
+            return
+
+        if os.path.isfile(filename):
+            self.parent.populate_ppi_metadata(filename)
+            return
+
+        self.set_ppi_metadata([], PPI_DEFAULT_RESOLUTION_KM)
+
+    def set_ppi_metadata(self, sweeps, suggested_resolution_km):
+
+        self.ppi_sweep_combo.blockSignals(True)
+        self.ppi_sweep_combo.clear()
+
+        if sweeps:
+            for sweep in sweeps:
+                self.ppi_sweep_combo.addItem(
+                    sweep["label"],
+                    int(sweep["index"]),
+                )
+        else:
+            self.ppi_sweep_combo.addItem("No sweeps available", -1)
+
+        self.ppi_sweep_combo.blockSignals(False)
+        self.ppi_resolution_hint.setText(
+            f"Suggested horizontal resolution: {float(suggested_resolution_km):.2f} km"
+        )
+
+    def build_file_io_widget(
+        self,
+        run_func,
+        input_attr,
+        output_attr,
+        input_dialog_title,
+        output_dialog_title,
+        run_button_text="Run",
+    ):
+
+        widget = QWidget()
+        layout = QVBoxLayout()
+
+        input_edit = QLineEdit()
+        setattr(self, input_attr, input_edit)
+        input_btn = QPushButton("Browse")
+        input_btn.clicked.connect(
+            lambda: input_edit.setText(
+                QFileDialog.getOpenFileName(
+                    self,
+                    input_dialog_title,
+                    "",
+                    "NetCDF Files (*.nc *.nc4);;All Files (*)"
+                )[0]
+            )
+        )
+
+        input_row = QHBoxLayout()
+        input_row.addWidget(input_edit)
+        input_row.addWidget(input_btn)
+
+        output_edit = QLineEdit()
+        setattr(self, output_attr, output_edit)
+        output_btn = QPushButton("Browse")
+        output_btn.clicked.connect(
+            lambda: output_edit.setText(
+                QFileDialog.getExistingDirectory(
+                    self,
+                    output_dialog_title,
+                )
+            )
+        )
+
+        output_row = QHBoxLayout()
+        output_row.addWidget(output_edit)
+        output_row.addWidget(output_btn)
+
+        run_btn = QPushButton(run_button_text)
+        run_btn.clicked.connect(run_func)
+
+        layout.addWidget(QLabel("Input"))
+        layout.addLayout(input_row)
+        layout.addWidget(QLabel("Output"))
+        layout.addLayout(output_row)
+        layout.addWidget(run_btn)
+
+        widget.setLayout(layout)
+        return widget
+
     def select_download_folder(self):
         folder = QFileDialog.getExistingDirectory(self)
         self.download_out.setText(folder)
@@ -388,7 +757,7 @@ class LeftPanel(QWidget):
         self.parent.left_panel_run_grid()
 
     def run_correction(self):
-        self.parent.log_panel.log("ℹ Correction workflow is not implemented yet")
+        self.parent.left_panel_run_correction()
 
     def run_rain(self):
         self.parent.left_panel_run_rain()

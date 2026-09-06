@@ -1,50 +1,190 @@
-from PyQt5.QtWebEngineWidgets import QWebEngineView
+import json
+import os
 
-class MapView(QWebEngineView):
+from PyQt5.QtCore import QObject, QUrl, pyqtSignal, pyqtSlot
+from PyQt5.QtWebChannel import QWebChannel
+from PyQt5.QtWebEngineWidgets import QWebEngineSettings
+from PyQt5.QtWebEngineWidgets import QWebEngineView
+from PyQt5.QtWidgets import QVBoxLayout, QWidget
+
+
+class MapBridge(QObject):
+
+    mapPointSelected = pyqtSignal(float, float)
+    mapPointHovered = pyqtSignal(float, float)
+    mapPointDoubleClicked = pyqtSignal(float, float)
+
+    @pyqtSlot(float, float)
+    def mapClicked(self, latitude, longitude):
+
+        self.mapPointSelected.emit(latitude, longitude)
+
+    @pyqtSlot(float, float)
+    def mapMoved(self, latitude, longitude):
+
+        self.mapPointHovered.emit(latitude, longitude)
+
+    @pyqtSlot(float, float)
+    def mapDoubleClicked(self, latitude, longitude):
+
+        self.mapPointDoubleClicked.emit(latitude, longitude)
+
+
+class MapView(QWidget):
+
+    mapPointSelected = pyqtSignal(float, float)
+    mapPointHovered = pyqtSignal(float, float)
+    mapPointDoubleClicked = pyqtSignal(float, float)
 
     def __init__(self):
+
         super().__init__()
+
+        self.layers = {}
+        self.pending_js = []
+        self.map_ready = False
+
+        self.web = QWebEngineView()
+        self.web.loadFinished.connect(self.on_map_loaded)
+        self.web.settings().setAttribute(
+            QWebEngineSettings.LocalContentCanAccessFileUrls,
+            True
+        )
+        self.web.settings().setAttribute(
+            QWebEngineSettings.LocalContentCanAccessRemoteUrls,
+            True
+        )
+
+        self.bridge = MapBridge()
+        self.bridge.mapPointSelected.connect(self.mapPointSelected.emit)
+        self.bridge.mapPointHovered.connect(self.mapPointHovered.emit)
+        self.bridge.mapPointDoubleClicked.connect(self.mapPointDoubleClicked.emit)
+
+        self.channel = QWebChannel(self.web.page())
+        self.channel.registerObject("codexBridge", self.bridge)
+        self.web.page().setWebChannel(self.channel)
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.web)
+        self.setLayout(layout)
+
         self.load_map()
 
     def load_map(self):
 
-        html = """
-        <html>
-        <head>
-            <meta charset="utf-8" />
+        html = os.path.join(
+            os.path.dirname(__file__),
+            "leaflet.html",
+        )
 
-            <link rel="stylesheet"
-            href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css"/>
+        self.web.load(
+            QUrl.fromLocalFile(
+                os.path.abspath(html)
+            )
+        )
 
-            <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
-        </head>
+    def on_map_loaded(self, ok):
 
-        <body style="margin:0;">
-            <div id="map" style="width:100%; height:100%;"></div>
+        self.map_ready = bool(ok)
 
-            <script>
-            var map = L.map('map').setView([10, 76], 6);
+        if not self.map_ready:
+            return
 
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: 'OSM'
-            }).addTo(map);
+        queued = list(self.pending_js)
+        self.pending_js.clear()
 
-            window.addLayer = function(img, bounds){
-                L.imageOverlay(img, bounds).addTo(map);
-            }
-            </script>
-        </body>
-        </html>
-        """
+        for code in queued:
+            self.run_js(code)
 
-        self.setHtml(html)
+    def run_js(self, code):
 
-    def add_layer(self, image_path):
+        if not self.map_ready:
+            self.pending_js.append(code)
+            return
 
-        bounds = [[8,74],[12,78]]
+        self.web.page().runJavaScript(code)
 
-        js = f"""
-        window.addLayer("file:///{image_path}", {bounds});
-        """
+    def add_dataset(self, path):
 
-        self.page().runJavaScript(js)
+        self.layers.setdefault(
+            path,
+            {
+                "visible": True,
+                "bounds": None,
+                "fit_done": False,
+            },
+        )
+
+    def add_layer(self, path):
+
+        self.add_dataset(path)
+
+    def remove_dataset(self, path):
+
+        self.layers.pop(path, None)
+        self.run_js(f"removeDatasetLayer({json.dumps(path)});")
+
+    def clear_grid_selection(self):
+
+        self.run_js("clearSelectionCrosshair();")
+
+    def show_only_dataset(self, active_path):
+
+        for path, layer in self.layers.items():
+            visible = path == active_path
+            layer["visible"] = visible
+            self.run_js(
+                f"setDatasetVisibility({json.dumps(path)}, "
+                f"{'true' if visible else 'false'});"
+            )
+
+    def set_grid_plan_overlay(self, path, image_source, bounds, opacity=0.72, fit=False):
+
+        layer = self.layers.setdefault(
+            path,
+            {
+                "visible": True,
+                "bounds": None,
+                "fit_done": False,
+            },
+        )
+        layer["bounds"] = bounds
+
+        if isinstance(image_source, str) and image_source.startswith("data:image/"):
+            image_url = image_source
+        else:
+            image_url = QUrl.fromLocalFile(
+                os.path.abspath(image_source)
+            ).toString()
+
+        self.run_js(
+            f"upsertImageOverlay("
+            f"{json.dumps(path)}, "
+            f"{json.dumps(image_url)}, "
+            f"{json.dumps(bounds)}, "
+            f"{float(opacity)}, "
+            f"{'true' if layer['visible'] else 'false'}"
+            f");"
+        )
+
+        if fit and not layer["fit_done"]:
+            layer["fit_done"] = True
+            self.fit_to_layer(path)
+
+    def set_grid_selection(self, path, bounds, latitude, longitude, label, visible=True):
+
+        self.run_js(
+            f"setSelectionCrosshair("
+            f"{json.dumps(path)}, "
+            f"{json.dumps(bounds)}, "
+            f"{float(latitude)}, "
+            f"{float(longitude)}, "
+            f"{json.dumps(label)}, "
+            f"{'true' if visible else 'false'}"
+            f");"
+        )
+
+    def fit_to_layer(self, path):
+
+        self.run_js(f"fitToDatasetLayer({json.dumps(path)});")
