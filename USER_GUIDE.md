@@ -517,12 +517,6 @@ When reporting an issue, please provide:
 
 ## Documentation
 
-📖 **Online User Guide**
-
-For complete instructions on using the application, see:
-
-[View the User Guide](docs/USER_GUIDE.md)
-
 📥 **Download User Manual (PDF)**
 
 [📥 Download User Manual (PDF)](User_guide.pdf)
