@@ -525,7 +525,8 @@ For complete instructions on using the application, see:
 
 📥 **Download User Manual (PDF)**
 
-[Download the Rainfall Estimation Toolkit User Guide (PDF)](Documentation_User guide.pdf)
+[Download the Rainfall Estimation Toolkit User Guide (PDF)](docs/Documentation_User guide.pdf)
+
 
 
 
