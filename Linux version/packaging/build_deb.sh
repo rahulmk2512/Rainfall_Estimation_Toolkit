@@ -24,6 +24,7 @@ mkdir -p \
     "${STAGE_ROOT}/DEBIAN" \
     "${STAGE_ROOT}${INSTALL_ROOT}" \
     "${STAGE_ROOT}/usr/bin" \
+    "${STAGE_ROOT}/usr/share/pixmaps" \
     "${STAGE_ROOT}/usr/share/applications"
 
 cat > "${STAGE_ROOT}/DEBIAN/control" <<EOF
@@ -67,6 +68,7 @@ Version=1.0
 Name=${APP_NAME}
 Comment=Radar rainfall estimation and grid visualization toolkit
 Exec=${PACKAGE_NAME}
+Icon=${PACKAGE_NAME}
 Terminal=false
 Categories=Science;Education;
 StartupNotify=true
@@ -83,8 +85,12 @@ cp -r \
 
 cp \
     "${PROJECT_ROOT}/main.py" \
+    "${PROJECT_ROOT}/icon.ico" \
     "${PROJECT_ROOT}/requirements.txt" \
     "${STAGE_ROOT}${INSTALL_ROOT}/"
+
+install -m 0644 "${PROJECT_ROOT}/icon.png" \
+    "${STAGE_ROOT}/usr/share/pixmaps/${PACKAGE_NAME}.png"
 
 if [ "${BUNDLE_REQUIREMENTS}" = "1" ]; then
     mkdir -p "${VENDOR_ROOT}"
