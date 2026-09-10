@@ -1,0 +1,26 @@
+# Core UI
+PyQt5
+PyQtWebEngine
+
+# Numerical and plotting
+numpy
+scipy
+matplotlib
+
+# Data I/O
+xarray
+netCDF4
+h5netcdf
+h5py
+Pillow
+requests
+
+# Radar / geospatial stack
+arm_pyart
+wradlib
+pyproj
+cartopy
+
+# Note:
+# The `pyiwr/` package is bundled inside this repository, so it is not listed
+# here as an external pip dependency.
