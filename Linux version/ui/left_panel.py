@@ -622,6 +622,9 @@ class LeftPanel(QWidget):
         self.download_out.setText(folder)
 
     def run_download(self):
+        if self.parent.log_panel.active:
+            self.parent.log_panel.log("Finish the current operation before starting another.")
+            return
         if self.prepare_thread is not None and self.prepare_thread.isRunning():
             self.parent.log_panel.log("⚠ File availability check is already running")
             return
@@ -664,6 +667,7 @@ class LeftPanel(QWidget):
         self.start_prepare_thread(username, password, start, end, source, output)
 
     def start_prepare_thread(self, username, password, start, end, source, output):
+        self.parent.log_panel.start_task("Checking download availability")
         self.set_download_controls_enabled(False)
         self.dialog = ProgressDialog(self)
         self.dialog.set_preparing()
@@ -680,15 +684,18 @@ class LeftPanel(QWidget):
         self.prepare_thread.setParent(self)
         self.prepare_thread.log_signal.connect(self.parent.log_panel.log)
         self.prepare_thread.prepared.connect(self.on_prepare_finished)
+        self.prepare_thread.finished.connect(self.release_prepare_thread)
         self.prepare_thread.start()
 
     def on_prepare_finished(self, plan, output):
         self.close_progress_dialog()
-        self.prepare_thread = None
         self.set_download_controls_enabled(True)
 
         if not plan:
+            self.parent.log_panel.finish_task(False, "No files available or availability check failed; see log.")
             return
+
+        self.parent.log_panel.finish_task(True, "Availability check complete")
 
         total_files = plan["total_files"]
         total_size_mb = plan["total_size_mb"]
@@ -708,6 +715,7 @@ class LeftPanel(QWidget):
 
         if answer != QMessageBox.Yes:
             self.parent.log_panel.log("ℹ Download cancelled before start")
+            self.parent.log_panel.finish_task(False, "Download cancelled")
             return
 
         self.parent.log_panel.log(
@@ -716,6 +724,7 @@ class LeftPanel(QWidget):
         self.start_download_thread(plan, output)
 
     def start_download_thread(self, plan, output):
+        self.parent.log_panel.start_task("Downloading radar files")
         self.set_download_controls_enabled(False)
         self.dialog = ProgressDialog(self)
         self.dialog.set_total_summary(plan["total_files"], plan["total_size_mb"])
@@ -724,9 +733,12 @@ class LeftPanel(QWidget):
         self.thread.setParent(self)
         self.thread.log_signal.connect(self.parent.log_panel.log)
         self.thread.file_started.connect(self.dialog.set_current_file)
+        self.thread.file_started.connect(self.update_download_file_status)
         self.thread.file_progress.connect(self.dialog.update_file_progress)
         self.thread.total_progress.connect(self.dialog.update_total_progress)
+        self.thread.total_progress.connect(self.parent.log_panel.update_progress)
         self.thread.completed.connect(self.on_download_finished)
+        self.thread.finished.connect(self.release_download_thread)
 
         self.dialog.abort_btn.clicked.connect(self.thread.stop)
 
@@ -734,9 +746,30 @@ class LeftPanel(QWidget):
         self.dialog.show()
 
     def on_download_finished(self, _success):
+        cancelled = self.thread is not None and not self.thread._running
+        self.parent.log_panel.finish_task(
+            _success,
+            "Download cancelled" if cancelled else (
+                "Download complete" if _success else "Download failed; see log."
+            ),
+        )
         self.close_progress_dialog()
-        self.thread = None
         self.set_download_controls_enabled(True)
+
+    def update_download_file_status(self, filename, index, total):
+        self.parent.log_panel.status_label.setText(f"Downloading {index}/{total}: {filename}")
+
+    def release_prepare_thread(self):
+        worker = self.sender()
+        if self.prepare_thread is worker:
+            self.prepare_thread = None
+        worker.deleteLater()
+
+    def release_download_thread(self):
+        worker = self.sender()
+        if self.thread is worker:
+            self.thread = None
+        worker.deleteLater()
 
     def close_progress_dialog(self):
         if self.dialog is not None:
@@ -771,8 +804,8 @@ class LeftPanel(QWidget):
 
 class DownloadThread(QThread):
     file_started = pyqtSignal(str, int, int)
-    file_progress = pyqtSignal(int, int)
-    total_progress = pyqtSignal(int, int)
+    file_progress = pyqtSignal(object, object)
+    total_progress = pyqtSignal(object, object)
     completed = pyqtSignal(bool)
     log_signal = pyqtSignal(str)
 

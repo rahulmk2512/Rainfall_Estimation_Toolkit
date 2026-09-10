@@ -9,6 +9,7 @@ import numpy as np
 # UI modules
 from ui.left_panel import LeftPanel
 from ui.log_panel import LogPanel
+from ui.processing_worker import ProcessingWorker
 from ui.dataset_panel import DatasetPanel
 from ui.grid_viewer import GridViewer
 from map.map_view import MapView
@@ -260,6 +261,8 @@ class MainWindow(QMainWindow):
         self.setGeometry(100, 50, 1400, 850)
         self.left_panel = LeftPanel(self)
         self.log_panel = LogPanel()
+        self.processing_worker = None
+        self._processing_callback = None
         self.xg = None  # store grid data
         self.grid_viewer = None
         self.front_viewer = None
@@ -539,6 +542,57 @@ class MainWindow(QMainWindow):
     # ---------------- TOOL FUNCTIONS ----------------
     # =========================================================
 
+    def run_processing(self, name, operation, on_success):
+        if self.processing_worker is not None or self.log_panel.active:
+            self.log_panel.log("Finish the current operation before starting another.")
+            return
+        self.log_panel.start_task(name)
+        self.left_panel.setEnabled(False)
+        self.dataset_panel.setEnabled(False)
+        self.center_splitter.setEnabled(False)
+        self._processing_callback = on_success
+        self.processing_worker = ProcessingWorker(operation, self)
+        self.processing_worker.message.connect(self.log_panel.log)
+        self.processing_worker.result_ready.connect(self.processing_result_ready)
+        self.processing_worker.failed.connect(self.processing_failed)
+        self.processing_worker.finished.connect(self.processing_finished)
+        self.processing_worker.start()
+
+    def processing_result_ready(self, result):
+        try:
+            self.log_panel.status_label.setText("Opening generated output...")
+            self._processing_callback(result)
+        except Exception as error:
+            self.processing_failed(str(error))
+        else:
+            self.log_panel.finish_task()
+
+    def processing_failed(self, error):
+        self.log_panel.log(
+            f"{self.log_panel.task_name} error: {self.format_dependency_error(error)}"
+        )
+        self.log_panel.finish_task(False)
+
+    def processing_finished(self):
+        worker = self.processing_worker
+        self.processing_worker = None
+        self._processing_callback = None
+        self.left_panel.setEnabled(True)
+        self.dataset_panel.setEnabled(True)
+        self.center_splitter.setEnabled(True)
+        worker.deleteLater()
+
+    def closeEvent(self, event):
+        if (
+            self.processing_worker is not None or self.log_panel.active
+            or self.left_panel.prepare_thread is not None
+            or self.left_panel.thread is not None
+        ):
+            self.log_panel.log("Wait for processing to finish, or abort the download, before closing.")
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     def left_panel_run_grid(self):
         """
         Run grid conversion using:
@@ -569,7 +623,7 @@ class MainWindow(QMainWindow):
         horiz_res=self.left_panel.Resxy.value()   # X dimension
         
 
-        try:
+        def operation(log):
             from core.grid import create_grid, get_grid_extent, fix_time_units
 
             height, length = get_grid_extent(file)
@@ -577,7 +631,7 @@ class MainWindow(QMainWindow):
             import gc
             gc.collect()            
 
-            self.log_panel.log(
+            log(
                 f"🔄 Running 3D grid conversion "
                 f"(height={height:.2f} km, length={length:.2f} km, "
                 f"vert_res={vert_res}, horiz_res={horiz_res})..."
@@ -593,17 +647,21 @@ class MainWindow(QMainWindow):
             
             
             # Generate the grid
-            self.xg = create_grid(
+            grid = create_grid(
                 fixed_file, height, length, vert_res, horiz_res)
 
-            self.log_panel.log("✅ Grid created successfully")
+            log("Grid created. Saving NetCDF...")
 
             output_file = self.save_grid_dataset(
-                self.xg,
+                grid,
                 file,
-                output_dir
+                output_dir,
+                log=log,
             )
+            return grid, output_file
 
+        def display_result(result):
+            self.xg, output_file = result
             self.log_panel.log(
                 f"✅ Grid created and saved to:\n{output_file}"
             )
@@ -620,10 +678,7 @@ class MainWindow(QMainWindow):
                 "3D Radar Grid Visualization",
                 dataset_path=output_file
             )
-        except Exception as e:
-            self.log_panel.log(
-                f"❌ Grid error: {self.format_dependency_error(e)}"
-            )
+        self.run_processing("Grid conversion", operation, display_result)
 
     # ---------------- CAPPI ----------------
     def left_panel_run_cappi(self):
@@ -639,18 +694,19 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select an output GeoTIFF path for CAPPI")
             return
 
-        try:
+        def operation(log):
             from core.cappi import convert_grid_to_cappi
 
-            self.log_panel.log(
+            log(
                 f"📡 Generating CAPPI GeoTIFF at {height_km:.2f} km..."
             )
 
-            result = convert_grid_to_cappi(
+            return convert_grid_to_cappi(
                 input_file,
                 output_target,
                 height_km=height_km,
             )
+        def display_result(result):
             self.dataset_panel.add_dataset_item(
                 result["output_path"],
                 emit_signal=False,
@@ -666,10 +722,7 @@ class MainWindow(QMainWindow):
                 f"ℹ CAPPI extracted from {os.path.basename(input_file)} at {result['height_km']:.2f} km"
             )
 
-        except Exception as e:
-            self.log_panel.log(
-                f"❌ CAPPI error: {self.format_dependency_error(e)}"
-            )
+        self.run_processing("CAPPI", operation, display_result)
 
     def left_panel_run_correction(self):
 
@@ -684,18 +737,18 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select an output folder for clutter removal")
             return
 
-        try:
+        def operation(log):
             from core.clutter import remove_clutter
 
-            self.log_panel.log("🧹 Running clutter removal...")
-            output_file = remove_clutter(input_file, output_target)
+            log("Running clutter removal...")
+            return remove_clutter(input_file, output_target)
+
+        def display_result(output_file):
             self.log_panel.log(
                 f"✅ Clutter-removed radar saved to:\n{output_file}"
             )
-        except Exception as e:
-            self.log_panel.log(
-                f"❌ Clutter removal error: {self.format_dependency_error(e)}"
-            )
+
+        self.run_processing("Clutter removal", operation, display_result)
 
     def populate_ppi_metadata(self, filename):
 
@@ -765,19 +818,20 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select a sweep from the dropdown")
             return
 
-        try:
+        def operation(log):
             from core.ppi import generate_ppi_geotiff
 
-            self.log_panel.log(
+            log(
                 f"📡 Generating PPI GeoTIFF from sweep {sweep_index} at {resolution_km:.2f} km resolution..."
             )
 
-            result = generate_ppi_geotiff(
+            return generate_ppi_geotiff(
                 input_file,
                 output_target,
                 sweep_index=sweep_index,
                 resolution_km=resolution_km,
             )
+        def display_result(result):
             self.dataset_panel.add_dataset_item(
                 result["output_path"],
                 emit_signal=False,
@@ -789,8 +843,7 @@ class MainWindow(QMainWindow):
                 f"ℹ Sweep {result['sweep_index']} ({result['angle_deg']:.2f} deg) rendered at {result['resolution_km']:.2f} km"
             )
 
-        except Exception as e:
-            self.log_panel.log(f"❌ PPI error: {self.format_dependency_error(e)}")
+        self.run_processing("PPI", operation, display_result)
 
     # ---------------- RAINFALL ----------------
     def left_panel_run_rain(self):
@@ -808,20 +861,21 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select an output folder for rain conversion")
             return
 
-        try:
+        def operation(log):
             from core.rainfall import convert_grid_to_rain
 
-            self.log_panel.log(
+            log(
                 f"🌧 Computing rainfall from gridded DBZ at {height_km:.2f} km..."
             )
 
-            result = convert_grid_to_rain(
+            return convert_grid_to_rain(
                 input_file,
                 output_target,
                 a=a,
                 b=b,
                 height_km=height_km,
             )
+        def display_result(result):
             self.dataset_panel.add_dataset_item(
                 result["output_path"],
                 emit_signal=False,
@@ -833,10 +887,7 @@ class MainWindow(QMainWindow):
                 f"ℹ Converted DBZ at height {result['height_km']:.2f} km using a={a:.4f}, b={b:.4f}"
             )
 
-        except Exception as e:
-            self.log_panel.log(
-                f"❌ Rainfall error: {self.format_dependency_error(e)}"
-            )
+        self.run_processing("Rainfall conversion", operation, display_result)
 
     # ---------------- 3D ----------------
     def left_panel_run_3d(self):
@@ -1060,7 +1111,9 @@ class MainWindow(QMainWindow):
 
         return message
 
-    def save_grid_dataset(self, grid_dataset, source_file, output_dir):
+    def save_grid_dataset(self, grid_dataset, source_file, output_dir, log=None):
+
+        log = log or self.log_panel.log
 
         base_name = os.path.splitext(
             os.path.basename(source_file)
@@ -1095,7 +1148,7 @@ class MainWindow(QMainWindow):
                 target_name
             )
             grid_dataset.to_netcdf(fallback_path)
-            self.log_panel.log(
+            log(
                 f"⚠ Could not write to {output_dir}. "
                 f"Saved grid in fallback folder:\n{fallback_path}"
             )
