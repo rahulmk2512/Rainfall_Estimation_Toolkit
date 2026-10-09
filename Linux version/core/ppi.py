@@ -1,8 +1,10 @@
 import os
+import json
 
 import numpy as np
 from PIL import Image
 from PIL import TiffImagePlugin
+from core.fields import field_filename, select_field
 
 
 REFLECTIVITY_FIELD_CANDIDATES = ("DBZ", "reflectivity", "REF")
@@ -67,7 +69,18 @@ def inspect_ppi_input(input_path):
     return {
         "sweeps": sweeps,
         "suggested_resolution_km": resolution_km,
+        "fields": get_radar_fields(radar),
     }
+
+
+def get_radar_fields(radar):
+    shape = (np.asarray(radar.azimuth["data"]).size, np.asarray(radar.range["data"]).size)
+    fields = []
+    for name, field in radar.fields.items():
+        data = np.asanyarray(field.get("data"))
+        if data.shape == shape and data.dtype.kind in "iuf":
+            fields.append({"name": name, "units": str(field.get("units", ""))})
+    return fields
 
 
 def _compute_sweep_bounds_from_metadata(radar):
@@ -143,7 +156,7 @@ def _get_gate_lat_lon(radar, sweep_index):
     return start, end, lat, lon
 
 
-def _resolve_output_path(input_path, output_target, sweep_index):
+def _resolve_output_path(input_path, output_target, sweep_index, field_name="DBZ"):
 
     if not output_target:
         raise ValueError("Select an output folder or GeoTIFF file.")
@@ -159,10 +172,10 @@ def _resolve_output_path(input_path, output_target, sweep_index):
 
     os.makedirs(output_target, exist_ok=True)
     base_name = os.path.splitext(os.path.basename(input_path))[0]
-    return os.path.join(output_target, f"{base_name}_ppi_sweep_{int(sweep_index)}.tif")
+    return os.path.join(output_target, f"{base_name}_ppi_{field_filename(field_name)}_sweep_{int(sweep_index)}.tif")
 
 
-def _fallback_output_path(input_path, sweep_index):
+def _fallback_output_path(input_path, sweep_index, field_name="DBZ"):
 
     fallback_dir = os.path.abspath(
         os.path.join(
@@ -172,10 +185,10 @@ def _fallback_output_path(input_path, sweep_index):
         )
     )
     os.makedirs(fallback_dir, exist_ok=True)
-    return _resolve_output_path(input_path, fallback_dir, sweep_index)
+    return _resolve_output_path(input_path, fallback_dir, sweep_index, field_name)
 
 
-def _write_geotiff(output_path, data, bounds):
+def _write_geotiff(output_path, data, bounds, description=None):
 
     south, west = bounds[0]
     north, east = bounds[1]
@@ -190,6 +203,8 @@ def _write_geotiff(output_path, data, bounds):
     pixel_height = (float(north) - float(south)) / max(height, 1)
 
     tiffinfo = TiffImagePlugin.ImageFileDirectory_v2()
+    if description is not None:
+        tiffinfo[270] = json.dumps(description)
     tiffinfo[33550] = (float(pixel_width), float(pixel_height), 0.0)
     tiffinfo[33922] = (0.0, 0.0, 0.0, float(west), float(north), 0.0)
     tiffinfo[34735] = (
@@ -258,7 +273,7 @@ def rasterize_ppi_sweep(sweep_data, lat, lon, native_resolution_km, output_resol
 
     valid_mask = np.isfinite(lat) & np.isfinite(lon) & np.isfinite(sweep_data)
     if not np.any(valid_mask):
-        raise ValueError("The selected sweep does not contain valid reflectivity data.")
+        raise ValueError("The selected sweep does not contain valid data for this variable.")
 
     lat_valid = lat[valid_mask]
     lon_valid = lon[valid_mask]
@@ -316,13 +331,14 @@ def rasterize_ppi_sweep(sweep_data, lat, lon, native_resolution_km, output_resol
     return raster, output_geometry["bounds"]
 
 
-def generate_ppi_geotiff(input_path, output_target, sweep_index, resolution_km):
+def generate_ppi_geotiff(input_path, output_target, sweep_index, resolution_km, field_name=None):
 
     if not input_path:
         raise ValueError("Select an input radar file.")
 
     radar = load_radar(input_path)
-    field_name = _get_reflectivity_field_name(radar)
+    field_name = select_field(get_radar_fields(radar), field_name)
+    units = str(radar.fields[field_name].get("units", ""))
     sweep_index = int(sweep_index)
     resolution_km = float(resolution_km)
 
@@ -331,10 +347,7 @@ def generate_ppi_geotiff(input_path, output_target, sweep_index, resolution_km):
         raise IndexError(f"Sweep index {sweep_index} is out of range.")
 
     start, end, lat, lon = _get_gate_lat_lon(radar, sweep_index)
-    sweep_data = np.asarray(
-        np.ma.filled(radar.fields[field_name]["data"][start:end], np.nan),
-        dtype=float,
-    )
+    sweep_data = np.ma.asarray(radar.fields[field_name]["data"][start:end], dtype=float).filled(np.nan)
 
     ranges_km = np.asarray(radar.range["data"], dtype=float) / 1000.0
     if ranges_km.size > 1:
@@ -352,12 +365,13 @@ def generate_ppi_geotiff(input_path, output_target, sweep_index, resolution_km):
         resolution_km,
     )
 
-    output_path = _resolve_output_path(input_path, output_target, sweep_index)
+    output_path = _resolve_output_path(input_path, output_target, sweep_index, field_name)
+    description = {"product": "PPI", "field_name": field_name, "units": units}
     try:
-        _write_geotiff(output_path, raster, bounds)
+        _write_geotiff(output_path, raster, bounds, description=description)
     except PermissionError:
-        output_path = _fallback_output_path(input_path, sweep_index)
-        _write_geotiff(output_path, raster, bounds)
+        output_path = _fallback_output_path(input_path, sweep_index, field_name)
+        _write_geotiff(output_path, raster, bounds, description=description)
 
     fixed_angles = np.asarray(radar.fixed_angle["data"], dtype=float).reshape(-1)
     angle = fixed_angles[sweep_index] if sweep_index < fixed_angles.size else float(sweep_index)
@@ -365,6 +379,7 @@ def generate_ppi_geotiff(input_path, output_target, sweep_index, resolution_km):
     return {
         "output_path": output_path,
         "field_name": field_name,
+        "units": units,
         "sweep_index": sweep_index,
         "angle_deg": float(angle),
         "resolution_km": resolution_km,

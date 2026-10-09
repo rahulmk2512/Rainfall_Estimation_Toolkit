@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 
 import numpy as np
@@ -306,7 +307,7 @@ def _resolve_output_path(input_path, output_target, height_km):
     return os.path.join(output_target, f"{base_name}_rain_{safe_height}km.tif")
 
 
-def _write_geotiff(output_path, rain_rate, bounds):
+def _write_geotiff(output_path, rain_rate, bounds, description=None):
 
     south, west = bounds[0]
     north, east = bounds[1]
@@ -324,6 +325,8 @@ def _write_geotiff(output_path, rain_rate, bounds):
     pixel_height = (float(north) - float(south)) / max(height, 1)
 
     tiffinfo = TiffImagePlugin.ImageFileDirectory_v2()
+    if description is not None:
+        tiffinfo[270] = json.dumps(description)
     tiffinfo[33550] = (float(pixel_width), float(pixel_height), 0.0)
     tiffinfo[33922] = (0.0, 0.0, 0.0, float(west), float(north), 0.0)
     tiffinfo[34735] = (
@@ -354,11 +357,10 @@ def _fallback_output_path(input_path, height_km):
 
 def read_geotiff(path):
 
-    image = Image.open(path)
-    data = np.asarray(image, dtype=float)
-    tags = image.tag_v2
-    scale = tags.get(33550)
-    tiepoint = tags.get(33922)
+    with Image.open(path) as image:
+        data = np.array(image, dtype=float)
+        scale = image.tag_v2.get(33550)
+        tiepoint = image.tag_v2.get(33922)
 
     if scale is None or tiepoint is None or len(scale) < 2 or len(tiepoint) < 6:
         raise ValueError("GeoTIFF georeferencing tags are missing.")
@@ -451,6 +453,18 @@ def build_raster_overlay(path, cmap_name="turbo"):
         field_name = "Rain Rate (mm/hr)"
     else:
         field_name = "Raster"
+
+    with Image.open(path) as source:
+        try:
+            metadata = json.loads(source.tag_v2.get(270, "{}"))
+        except (ValueError, TypeError):
+            metadata = {}
+    if isinstance(metadata, dict) and metadata.get("product") in ("CAPPI", "PPI"):
+        variable = metadata.get("field_name")
+        if isinstance(variable, str) and variable:
+            field_name = f"{metadata['product']} {variable}"
+            if metadata.get("units"):
+                field_name += f" ({metadata['units']})"
 
     return {
         "image_url": f"data:image/png;base64,{encoded}",

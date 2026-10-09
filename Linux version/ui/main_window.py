@@ -685,6 +685,7 @@ class MainWindow(QMainWindow):
         input_file = self.left_panel.cappi_in.text().strip()
         output_target = self.left_panel.cappi_out.text().strip()
         height_km = float(self.left_panel.altitude.value())
+        field_name = self.left_panel.cappi_variable_combo.currentData()
 
         if not input_file:
             self.log_panel.log("❌ Select an input gridded NetCDF file for CAPPI")
@@ -694,17 +695,22 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select an output GeoTIFF path for CAPPI")
             return
 
+        if not field_name:
+            self.log_panel.log("Select a valid input grid and a variable for CAPPI.")
+            return
+
         def operation(log):
             from core.cappi import convert_grid_to_cappi
 
             log(
-                f"📡 Generating CAPPI GeoTIFF at {height_km:.2f} km..."
+                f"📡 Generating CAPPI {field_name} GeoTIFF at {height_km:.2f} km..."
             )
 
             return convert_grid_to_cappi(
                 input_file,
                 output_target,
                 height_km=height_km,
+                field_name=field_name,
             )
         def display_result(result):
             self.dataset_panel.add_dataset_item(
@@ -719,7 +725,7 @@ class MainWindow(QMainWindow):
                 f"✅ CAPPI GeoTIFF saved to:\n{result['output_path']}"
             )
             self.log_panel.log(
-                f"ℹ CAPPI extracted from {os.path.basename(input_file)} at {result['height_km']:.2f} km"
+                f"ℹ CAPPI {result['field_name']} extracted from {os.path.basename(input_file)} at {result['height_km']:.2f} km"
             )
 
         self.run_processing("CAPPI", operation, display_result)
@@ -762,6 +768,7 @@ class MainWindow(QMainWindow):
             self.left_panel.set_ppi_metadata(
                 metadata["sweeps"],
                 metadata["suggested_resolution_km"],
+                metadata["fields"],
             )
             self.log_panel.log(
                 f"ℹ PPI sweeps loaded from {os.path.basename(filename)}"
@@ -775,24 +782,21 @@ class MainWindow(QMainWindow):
     def populate_cappi_metadata(self, filename, log_message=True):
 
         if not filename:
-            self.left_panel.set_cappi_height_range(0.0, 50.0)
+            self.left_panel.reset_cappi_metadata()
             return
 
         try:
             from core.cappi import inspect_grid_height_range
 
             metadata = inspect_grid_height_range(filename)
-            self.left_panel.set_cappi_height_range(
-                metadata["min_height_km"],
-                metadata["max_height_km"],
-            )
+            self.left_panel.set_cappi_metadata(metadata["fields"])
             if log_message:
                 self.log_panel.log(
                     f"ℹ CAPPI height range loaded: "
-                    f"{metadata['min_height_km']:.2f} to {metadata['max_height_km']:.2f} km"
+                    f"{self.left_panel.altitude.minimum():.2f} to {self.left_panel.altitude.maximum():.2f} km"
                 )
         except Exception as e:
-            self.left_panel.set_cappi_height_range(0.0, 50.0)
+            self.left_panel.reset_cappi_metadata()
             if log_message:
                 self.log_panel.log(
                     f"❌ Could not inspect grid file for CAPPI: "
@@ -805,6 +809,7 @@ class MainWindow(QMainWindow):
         output_target = self.left_panel.ppi_out.text().strip()
         resolution_km = float(self.left_panel.ppi_resolution.value())
         sweep_index = int(self.left_panel.ppi_sweep_combo.currentData())
+        field_name = self.left_panel.ppi_variable_combo.currentData()
 
         if not input_file:
             self.log_panel.log("❌ Select an input radar file for PPI")
@@ -818,11 +823,15 @@ class MainWindow(QMainWindow):
             self.log_panel.log("❌ Select a sweep from the dropdown")
             return
 
+        if not field_name:
+            self.log_panel.log("Select a valid radar file and a variable for PPI.")
+            return
+
         def operation(log):
             from core.ppi import generate_ppi_geotiff
 
             log(
-                f"📡 Generating PPI GeoTIFF from sweep {sweep_index} at {resolution_km:.2f} km resolution..."
+                f"📡 Generating PPI {field_name} GeoTIFF from sweep {sweep_index} at {resolution_km:.2f} km resolution..."
             )
 
             return generate_ppi_geotiff(
@@ -830,6 +839,7 @@ class MainWindow(QMainWindow):
                 output_target,
                 sweep_index=sweep_index,
                 resolution_km=resolution_km,
+                field_name=field_name,
             )
         def display_result(result):
             self.dataset_panel.add_dataset_item(
@@ -840,7 +850,7 @@ class MainWindow(QMainWindow):
                 f"✅ PPI GeoTIFF saved to:\n{result['output_path']}"
             )
             self.log_panel.log(
-                f"ℹ Sweep {result['sweep_index']} ({result['angle_deg']:.2f} deg) rendered at {result['resolution_km']:.2f} km"
+                f"ℹ {result['field_name']} sweep {result['sweep_index']} ({result['angle_deg']:.2f} deg) rendered at {result['resolution_km']:.2f} km"
             )
 
         self.run_processing("PPI", operation, display_result)

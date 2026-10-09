@@ -388,12 +388,17 @@ class LeftPanel(QWidget):
 
         self.ppi_sweep_combo = QComboBox()
         self.ppi_sweep_combo.addItem("Select radar file first", -1)
+        self.ppi_variable_combo = QComboBox()
+        self.set_variable_options(self.ppi_variable_combo, [])
+        self.ppi_in.textChanged.connect(self.reset_ppi_metadata)
 
         run_btn = QPushButton("Run PPI")
         run_btn.clicked.connect(self.run_ppi)
 
         layout.addWidget(QLabel("Input Radar File"))
         layout.addLayout(ppi_input_row)
+        layout.addWidget(QLabel("Variable"))
+        layout.addWidget(self.ppi_variable_combo)
         layout.addWidget(QLabel("Output Folder"))
         layout.addLayout(ppi_output_row)
         layout.addWidget(QLabel("Horizontal Resolution"))
@@ -432,12 +437,19 @@ class LeftPanel(QWidget):
         self.altitude.setSuffix(" km")
         self.altitude.setValue(2.0)
         self.cappi_height_hint = QLabel("Available height range: 0.00 km to 50.00 km")
+        self.cappi_variable_combo = QComboBox()
+        self._cappi_fields = {}
+        self.cappi_variable_combo.currentIndexChanged.connect(self.update_cappi_variable_height)
+        self.cappi_in.textChanged.connect(self.reset_cappi_metadata)
+        self.reset_cappi_metadata()
 
         btn_cappi = QPushButton("Run CAPPI")
         btn_cappi.clicked.connect(self.run_cappi)
 
         layout.addWidget(QLabel("Input Gridded File"))
         layout.addLayout(cappi_input_row)
+        layout.addWidget(QLabel("Variable"))
+        layout.addWidget(self.cappi_variable_combo)
         layout.addWidget(QLabel("Output GeoTIFF"))
         layout.addLayout(cappi_output_row)
         layout.addWidget(QLabel("Height"))
@@ -465,10 +477,13 @@ class LeftPanel(QWidget):
 
     def select_cappi_output_file(self):
 
+        from core.fields import field_filename
+        variable = field_filename(self.cappi_variable_combo.currentData() or "DBZ")
+        default_name = f"cappi_{variable}_{self.altitude.value():.2f}km.tif"
         filename = QFileDialog.getSaveFileName(
             self,
             "Save CAPPI GeoTIFF",
-            self.cappi_out.text().strip() or "cappi_output.tif",
+            self.cappi_out.text().strip() or default_name,
             "GeoTIFF Files (*.tif *.tiff);;All Files (*)"
         )[0]
 
@@ -495,14 +510,55 @@ class LeftPanel(QWidget):
         filename = self.cappi_in.text().strip()
 
         if not filename:
-            self.set_cappi_height_range(0.0, 50.0)
+            self.reset_cappi_metadata()
             return
 
         if os.path.isfile(filename):
             self.parent.populate_cappi_metadata(filename)
             return
 
-        self.set_cappi_height_range(0.0, 50.0)
+        self.reset_cappi_metadata()
+
+    def set_variable_options(self, combo, fields):
+        from core.fields import select_field
+        previous = combo.currentData()
+        names = [field["name"] for field in fields]
+        combo.blockSignals(True)
+        combo.clear()
+        for field in fields:
+            label = field["name"]
+            if field.get("units"):
+                label += f" ({field['units']})"
+            combo.addItem(label, field["name"])
+        if fields:
+            selected = previous if previous in names else select_field(fields)
+            combo.setCurrentIndex(combo.findData(selected))
+        else:
+            combo.addItem("Select a valid input file first", None)
+        combo.setEnabled(bool(fields))
+        combo.blockSignals(False)
+
+    def reset_ppi_metadata(self, *_args):
+        self.set_ppi_metadata([], PPI_DEFAULT_RESOLUTION_KM)
+
+    def reset_cappi_metadata(self, *_args):
+        self._cappi_fields = {}
+        self.set_variable_options(self.cappi_variable_combo, [])
+        self.altitude.setEnabled(False)
+        self.cappi_height_hint.setText("Select a valid grid to load variables and heights.")
+
+    def set_cappi_metadata(self, fields):
+        self._cappi_fields = {field["name"]: field for field in fields}
+        self.set_variable_options(self.cappi_variable_combo, fields)
+        self.update_cappi_variable_height()
+
+    def update_cappi_variable_height(self, *_args):
+        field = self._cappi_fields.get(self.cappi_variable_combo.currentData())
+        if field is None:
+            self.altitude.setEnabled(False)
+            return
+        self.set_cappi_height_range(field["min_height_km"], field["max_height_km"])
+        self.altitude.setEnabled(True)
 
     def set_cappi_height_range(self, min_height_km, max_height_km):
 
@@ -539,7 +595,9 @@ class LeftPanel(QWidget):
 
         self.set_ppi_metadata([], PPI_DEFAULT_RESOLUTION_KM)
 
-    def set_ppi_metadata(self, sweeps, suggested_resolution_km):
+    def set_ppi_metadata(self, sweeps, suggested_resolution_km, fields=None):
+
+        self.set_variable_options(self.ppi_variable_combo, fields or [])
 
         self.ppi_sweep_combo.blockSignals(True)
         self.ppi_sweep_combo.clear()
