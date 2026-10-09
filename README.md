@@ -2,7 +2,7 @@
 
 A Python desktop application for processing weather radar data, estimating rainfall rate, and inspecting radar grids on an OpenStreetMap basemap. The interface uses PyQt5 and Qt WebEngine, with Matplotlib cross-sections and radar processing through the bundled `pyiwr` code, ARM Py-ART, and wradlib.
 
-This repository contains separate **Linux version** and **Windows version** source trees. The installation script and application icons described below belong to the Linux version. Processing instructions describe the current Linux implementation; the Windows source tree may differ.
+This repository contains separate **Linux version** and **Windows version** source trees, each with its own installation script. Processing instructions describe the current Linux implementation; the Windows source tree may differ.
 
 ## Contents
 
@@ -145,7 +145,9 @@ An installed copy and a source checkout are separate. Editing the checkout does 
 
 ### Windows
 
-The repository also includes a Windows source tree. The following PowerShell commands create an isolated environment without requiring virtual-environment activation:
+For a built executable and shortcuts, extract the complete Windows source folder and double-click [install.bat](<Windows version/install.bat>). It runs [install.ps1](<Windows version/install.ps1>) to install build dependencies, create a PyInstaller executable, check it, install it for the current user, and launch it. It requires 64-bit Windows and internet access; it can install Python 3.12 using WinGet if no supported Python is found. See the [Windows installation guide](<Windows version/USER_GUIDE.md#windows-installation>) for locations, logs, updates, and removal instructions.
+
+To run directly from source instead, these PowerShell commands create an isolated environment without requiring activation:
 
 ```powershell
 cd "Windows version"
@@ -157,7 +159,7 @@ $env:MPLCONFIGDIR = Join-Path $env:LOCALAPPDATA "RainfallEstimationToolkit\matpl
 .\.venv\Scripts\python.exe main.py
 ```
 
-The Matplotlib cache setting overrides the `/tmp` default currently present in the Windows entry point. These commands are source-run instructions, not a Windows installer; a complete Windows installation has not been verified as part of this documentation update. The bash installer is for Linux.
+The Windows entry point defaults its Matplotlib cache to Local AppData. The commands above are source-run instructions; `install.bat` builds the executable separately. A complete native Windows installation has not been verified on the Linux development machine. The bash installer is for Linux only.
 
 ## Application interface
 
@@ -466,6 +468,8 @@ Linux version/
     packaging/build_deb.sh     Optional development packaging helper
 Windows version/
     main.py, requirements.txt
+    install.bat, install.ps1    Build and install a Windows executable
+    packaging/windows.spec    PyInstaller resources and dependency configuration
     core/, ui/, map/, pyiwr/
     USER_GUIDE.md
     User_guide.pdf

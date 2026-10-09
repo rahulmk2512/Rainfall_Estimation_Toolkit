@@ -24,6 +24,39 @@ The application supports radar processing workflows using NetCDF datasets and ge
 
 # 2. Application Interface
 
+## Windows Installation
+
+1. Extract the complete **Windows version** folder to a writable local folder. Do not run the installer inside a ZIP archive.
+2. Connect to the internet and double-click **install.bat**. Run it as your normal user, not as administrator.
+3. Wait for the seven installation stages to finish. The script installs dependencies from `requirements.txt`, builds a Windows executable, checks it, installs it, and creates Desktop and Start Menu shortcuts.
+4. The application opens automatically. Future launches use the **Rainfall Estimation Toolkit** shortcut; the source folder and build environment are not needed to run the installed copy.
+
+Use 64-bit Windows 10/11 with several GB of free space. The build uses 64-bit Python 3.12 or 3.11. If neither is found, the script attempts to install Python 3.12 for the current user using WinGet, accepting its source and package agreements. If WinGet is unavailable, install 64-bit Python 3.12 from [python.org](https://www.python.org/downloads/windows/) and rerun the script. Internet access is needed for dependency downloads; a first build can take several minutes or longer.
+
+The installed executable is located at:
+
+```text
+%LOCALAPPDATA%\Programs\RainfallEstimationToolkit\releases\<build timestamp>\RainfallEstimationToolkit.exe
+```
+
+Keep the executable and its adjacent `_internal` folder together. This is a self-contained, folder-based PyInstaller application, not a single portable EXE or an MSI installer. Python is needed for building but not for running the installed bundle. The script installs only for the current user and does not change machine-wide execution policy or register file associations.
+
+The installer uses `icon.ico` from the Windows source folder if present, otherwise the existing icon in the adjacent Linux source folder. If neither is available, it uses the default executable icon.
+
+Installation progress appears in the terminal. Logs are saved under `%LOCALAPPDATA%\RainfallEstimationToolkit\logs\`: `install-<timestamp>.log` for installation, and `startup.log` for errors from the windowed executable. Errors stop installation rather than creating shortcuts to an unchecked executable. The offline self-test checks imports, map resources, projection data, and NetCDF reading/writing; it does not test online maps or real radar datasets.
+
+For installation without automatically launching the application, run from PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -NoLaunch
+```
+
+To update, close the application and run `install.bat` again. A new timestamped release is installed and the shortcuts are updated; older releases and generated files are retained. The `.windows-build` folder holds the build environment and intermediate files and can be deleted after a successful installation.
+
+To remove the application, close it, back up generated files (including any `generated_*` folders inside old releases), delete its Desktop and Start Menu shortcuts, then remove `%LOCALAPPDATA%\Programs\RainfallEstimationToolkit`. Remove `%LOCALAPPDATA%\RainfallEstimationToolkit` separately if you also want to remove logs and caches. Python is shared software and is not automatically removed.
+
+The Windows build must run on Windows, as explained in the [PyInstaller platform requirements](https://pyinstaller.org/en/stable/operating-mode.html). A script check on Linux is not verification of the installed Windows application.
+
 The application interface consists of the following main components:
 
 ## Processing Toolbox
@@ -530,5 +563,4 @@ When reporting an issue, please provide:
 📥 **Download User Manual (PDF)**
 
 [📥 Download User Manual (PDF)](User_guide.pdf)
-
 
