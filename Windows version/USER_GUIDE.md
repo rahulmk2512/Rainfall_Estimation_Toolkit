@@ -45,6 +45,10 @@ The installer uses `icon.ico` from the Windows source folder if present, otherwi
 
 Installation progress appears in the terminal. Logs are saved under `%LOCALAPPDATA%\RainfallEstimationToolkit\logs\`: `install-<timestamp>.log` for installation, and `startup.log` for errors from the windowed executable. Errors stop installation rather than creating shortcuts to an unchecked executable. The offline self-test checks imports, map resources, projection data, and NetCDF reading/writing; it does not test online maps or real radar datasets.
 
+The installer also runs this self-test in the build environment before packaging. Each check writes `self-test-<id>.log` with progress and tracebacks and `self-test-<id>.json` with its result in the same logs folder. Python errors are reported directly in the installation log instead of leaving a windowed error dialog waiting for dismissal. A native crash or hang still has a three-minute timeout; the check log identifies the last operation reached.
+
+If a log says **An Application Control policy has blocked this file**, Windows has prevented a dependency from loading. For example, blocking `_netCDF4` prevents radar libraries from importing even when `pip check` reports no broken requirements. Ask the PC administrator to inspect **Event Viewer > Applications and Services Logs > Microsoft > Windows > CodeIntegrity > Operational**, identify the exact blocked binary, and approve a trusted package/build under the applicable policy. See [Microsoft's App Control event documentation](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/event-id-explanations). The installer does not disable or bypass security policies. After the dependency is approved, rerun `install.bat` to rebuild; do not reuse the previous incomplete bundle.
+
 For installation without automatically launching the application, run from PowerShell:
 
 ```powershell
@@ -563,4 +567,3 @@ When reporting an issue, please provide:
 📥 **Download User Manual (PDF)**
 
 [📥 Download User Manual (PDF)](User_guide.pdf)
-

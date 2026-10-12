@@ -59,16 +59,40 @@ function Find-Python {
     return $null
 }
 
-function Test-Bundle([string]$Executable) {
-    $report = Join-Path $BuildRoot 'self-test.ok'
-    if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report }
-    $process = Start-Process -FilePath $Executable -ArgumentList @('--self-test', ('"' + $report + '"')) -PassThru
-    if (-not $process.WaitForExit(180000)) {
-        $process.Kill()
-        throw 'Executable self-test timed out. Check the application startup log.'
+function Test-Bundle([string]$Executable, [string]$SourceScript = '') {
+    $checkId = [guid]::NewGuid().ToString('N')
+    $report = Join-Path $LogRoot "self-test-$checkId.json"
+    $checkLog = [IO.Path]::ChangeExtension($report, '.log')
+    $nativeArgs = @('--self-test', ('"' + $report + '"'))
+    $workingDirectory = Split-Path -Parent $Executable
+    if ($SourceScript) {
+        $nativeArgs = @(('"' + $SourceScript + '"')) + $nativeArgs
+        $workingDirectory = $PSScriptRoot
     }
-    if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report)) {
-        throw "Executable self-test failed. See $LogRoot\startup.log"
+    Write-Host "Startup check log: $checkLog"
+    $process = Start-Process -FilePath $Executable -ArgumentList $nativeArgs -WorkingDirectory $workingDirectory -PassThru
+    try {
+        # Retain the process handle so ExitCode remains available after a fast exit.
+        $processHandle = $process.Handle
+        $completed = $process.WaitForExit(180000)
+        if (-not $completed) {
+            if (-not $process.HasExited) { $process.Kill() }
+            if (Test-Path -LiteralPath $checkLog) { Get-Content -LiteralPath $checkLog -Tail 40 | ForEach-Object { Write-Host $_ } }
+            throw "Startup check timed out. Last completed operation is in $checkLog. Also check Windows CodeIntegrity events if no log was created."
+        }
+        $result = $null
+        if (Test-Path -LiteralPath $report) { $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json }
+        if ($process.ExitCode -ne 0 -or -not $result -or $result.success -ne $true) {
+            $detail = "No success report (exit code $($process.ExitCode))."
+            if ($result -and $result.PSObject.Properties['error']) { $detail = $result.error }
+            if (Test-Path -LiteralPath $checkLog) { Get-Content -LiteralPath $checkLog -Tail 40 | ForEach-Object { Write-Host $_ } }
+            if ($detail -match 'Application Control|blocked this file') {
+                Write-Host 'Windows security policy blocked a dependency. Ask the PC administrator to review CodeIntegrity events and approve a trusted package/build. This installer does not disable security controls.' -ForegroundColor Yellow
+            }
+            throw "Startup check failed: $detail See $checkLog"
+        }
+    } finally {
+        $process.Dispose()
     }
 }
 
@@ -106,6 +130,8 @@ try {
     Invoke-Checked $BuildPython @('-m', 'pip', 'install', '--upgrade', 'pip', 'setuptools', 'wheel')
     Invoke-Checked $BuildPython @('-m', 'pip', 'install', '-r', (Join-Path $PSScriptRoot 'requirements.txt'), 'pyinstaller>=6,<7', 'pyinstaller-hooks-contrib')
     Invoke-Checked $BuildPython @('-m', 'pip', 'check')
+    Write-Host 'Checking source dependencies before building (pip check does not test DLL loading).'
+    Test-Bundle $BuildPython (Join-Path $PSScriptRoot 'main.py')
 
     Show-Step 4 'Building the Windows executable (this may take several minutes)'
     $Dist = Join-Path $BuildRoot 'dist'

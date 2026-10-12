@@ -1,12 +1,14 @@
 """Build recipe checks runnable without Windows or PyInstaller installed."""
 
 import ast
+import json
 from pathlib import Path
 import runpy
 import sys
+import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1] / "Windows version"
@@ -74,6 +76,50 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('"%~dp0install.ps1"', launcher)
         self.assertIn('set "INSTALL_RESULT=%ERRORLEVEL%"', launcher)
         self.assertIn("exit /b %INSTALL_RESULT%", launcher)
+
+    def run_check(self, check, streams_missing=False):
+        entry = runpy.run_path(str(ROOT / "main.py"))
+        module = ModuleType("core.installation_check")
+        module.check_installation = check
+        with tempfile.TemporaryDirectory(prefix="installer path ") as directory:
+            report = Path(directory) / "check.json"
+            with patch.dict(sys.modules, {"core.installation_check": module}):
+                with patch.object(sys, "stdout", None if streams_missing else sys.stdout), patch.object(sys, "stderr", None if streams_missing else sys.stderr):
+                    code = entry["run_self_test"](report)
+            return code, json.loads(report.read_text()), report.with_suffix(".log").read_text()
+
+    def test_self_test_records_success(self):
+        code, result, log = self.run_check(Mock())
+        self.assertEqual(code, 0)
+        self.assertIs(result["success"], True)
+        self.assertIn("self-test passed", log)
+
+    def test_policy_failure_exits_without_unhandled_exception_or_console(self):
+        error = ImportError("DLL load failed while importing _netCDF4: An Application Control policy has blocked this file.")
+        code, result, log = self.run_check(Mock(side_effect=error), streams_missing=True)
+        self.assertEqual(code, 1)
+        self.assertIs(result["success"], False)
+        self.assertIn("Application Control", result["error"])
+        self.assertIn("Traceback", log)
+        self.assertIn("_netCDF4", log)
+
+    def test_self_test_dispatch_precedes_gui_imports(self):
+        entry = runpy.run_path(str(ROOT / "main.py"))
+        module = ModuleType("core.installation_check")
+        module.check_installation = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            report = str(Path(directory) / "result.json")
+            with patch.dict(sys.modules, {"core.installation_check": module, "ui.main_window": None}), patch.object(sys, "argv", ["app.exe", "--self-test", report]), patch.dict("os.environ", {}, clear=False), patch("multiprocessing.freeze_support") as freeze:
+                self.assertEqual(entry["main"](), 0)
+                freeze.assert_called_once()
+        module.check_installation.assert_called_once()
+
+    def test_installer_checks_source_before_packaging(self):
+        script = (ROOT / "install.ps1").read_text()
+        self.assertLess(script.index("Test-Bundle $BuildPython"), script.index("'-m', 'PyInstaller'"))
+        self.assertIn("ConvertFrom-Json", script)
+        self.assertIn("$process.ExitCode -ne 0", script)
+        self.assertIn("$result.success -ne $true", script)
 
 
 if __name__ == "__main__":
