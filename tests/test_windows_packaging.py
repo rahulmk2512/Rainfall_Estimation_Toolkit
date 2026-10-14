@@ -121,6 +121,39 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("$process.ExitCode -ne 0", script)
         self.assertIn("$result.success -ne $true", script)
 
+    def test_release_build_uses_fresh_build_only_environment(self):
+        script = (ROOT / "build_setup.ps1").read_text()
+        self.assertIn(".windows-build\\release-$id", script)
+        self.assertIn("'-BuildOnly', '-BuildDirectory', $work", script)
+        installer = (ROOT / "install.ps1").read_text()
+        self.assertLess(installer.index("if ($BuildOnly) {\n"), installer.index("Show-Step 6"))
+        self.assertIn("exit 0", installer[installer.index("if ($BuildOnly) {\n"):installer.index("Show-Step 6")])
+
+    def test_release_requires_signing_and_verifies_all_native_extensions(self):
+        script = (ROOT / "build_setup.ps1").read_text()
+        self.assertIn("[Parameter(Mandatory = $true)]", script)
+        self.assertIn("Cert:\\CurrentUser\\My\\$CertificateThumbprint", script)
+        self.assertIn("@('.exe', '.dll', '.pyd')", script)
+        self.assertIn("$signature.Status -eq 'NotSigned'", script)
+        self.assertIn("$signature.Status -ne 'Valid'", script)
+        self.assertIn("Assert-Signature $Path", script)
+        self.assertLess(script.index("Assert-Signature $setup"), script.index("Copy-Item -LiteralPath $setup"))
+        self.assertIn("$result.success -ne $true", script)
+        self.assertIn("'/fd', 'SHA256'", script)
+        self.assertIn("'/td', 'SHA256'", script)
+
+    def test_setup_requires_signed_setup_and_uninstaller(self):
+        setup = (ROOT / "packaging" / "windows_setup.iss").read_text()
+        self.assertIn("SignTool=ret", setup)
+        self.assertIn("SignedUninstaller=yes", setup)
+        self.assertIn("PrivilegesRequired=lowest", setup)
+        self.assertIn("recursesubdirs", setup)
+        self.assertNotIn("[UninstallDelete]", setup)
+        self.assertNotIn("[Registry]", setup)
+        self.assertIn("releases\\{#BuildId}", setup)
+        self.assertIn("[Icons]", setup)
+        self.assertNotIn("pip install", setup)
+
 
 if __name__ == "__main__":
     unittest.main()

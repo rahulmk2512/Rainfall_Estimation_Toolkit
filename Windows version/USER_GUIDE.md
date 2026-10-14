@@ -26,6 +26,10 @@ The application supports radar processing workflows using NetCDF datasets and ge
 
 ## Windows Installation
 
+For a single signed `Setup.exe` that bundles Python and dependencies, see the [signed-release build instructions](packaging/SIGNED_RELEASE.md). This is the distribution route for keeping Smart App Control enabled, subject to trusted signing and testing on the target Windows configuration. A Windows build machine and a trusted signing certificate are required; the repository does not contain a prebuilt signed installer.
+
+The steps below describe the older **unsigned source-build installer**, which cannot resolve Smart App Control blocks by itself.
+
 1. Extract the complete **Windows version** folder to a writable local folder. Do not run the installer inside a ZIP archive.
 2. Connect to the internet and double-click **install.bat**. Run it as your normal user, not as administrator.
 3. Wait for the seven installation stages to finish. The script installs dependencies from `requirements.txt`, builds a Windows executable, checks it, installs it, and creates Desktop and Start Menu shortcuts.

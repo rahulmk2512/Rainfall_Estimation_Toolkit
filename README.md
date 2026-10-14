@@ -145,6 +145,8 @@ An installed copy and a source checkout are separate. Editing the checkout does 
 
 ### Windows
 
+For distribution as a signed, self-contained `Setup.exe`, use the [Windows signed-release build process](<Windows version/packaging/SIGNED_RELEASE.md>). It signs bundled native dependencies as well as Setup and its uninstaller, without changing Windows security settings. A Windows build environment, trusted code-signing certificate, Windows SDK, and Inno Setup are required. No prebuilt signed Windows installer is included here; target-machine testing remains required.
+
 For a built executable and shortcuts, extract the complete Windows source folder and double-click [install.bat](<Windows version/install.bat>). It runs [install.ps1](<Windows version/install.ps1>) to install build dependencies, create a PyInstaller executable, check it, install it for the current user, and launch it. It requires 64-bit Windows and internet access; it can install Python 3.12 using WinGet if no supported Python is found. See the [Windows installation guide](<Windows version/USER_GUIDE.md#windows-installation>) for locations, logs, updates, and removal instructions.
 
 To run directly from source instead, these PowerShell commands create an isolated environment without requiring activation:

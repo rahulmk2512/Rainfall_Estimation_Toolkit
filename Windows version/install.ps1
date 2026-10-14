@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$NoLaunch)
+param([switch]$NoLaunch, [switch]$BuildOnly, [string]$BuildDirectory = '')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -12,13 +12,15 @@ $ExeName = 'RainfallEstimationToolkit.exe'
 $InstallRoot = Join-Path $env:LOCALAPPDATA 'Programs\RainfallEstimationToolkit'
 $LogRoot = Join-Path $env:LOCALAPPDATA 'RainfallEstimationToolkit\logs'
 $BuildRoot = Join-Path $PSScriptRoot '.windows-build'
+if ($BuildDirectory) { $BuildRoot = [IO.Path]::GetFullPath($BuildDirectory) }
+$StepCount = if ($BuildOnly) { 5 } else { 7 }
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $LogPath = Join-Path $LogRoot "install-$Stamp.log"
 New-Item -ItemType Directory -Force -Path $LogRoot | Out-Null
 
 function Show-Step([int]$Number, [string]$Message) {
-    Write-Host "`n[$Number/7] $Message" -ForegroundColor Cyan
-    Write-Progress -Activity "Installing $AppName" -Status $Message -PercentComplete (($Number - 1) * 100 / 7)
+    Write-Host "`n[$Number/$StepCount] $Message" -ForegroundColor Cyan
+    Write-Progress -Activity "Installing $AppName" -Status $Message -PercentComplete (($Number - 1) * 100 / $StepCount)
 }
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
@@ -87,7 +89,7 @@ function Test-Bundle([string]$Executable, [string]$SourceScript = '') {
             if ($result -and $result.PSObject.Properties['error']) { $detail = $result.error }
             if (Test-Path -LiteralPath $checkLog) { Get-Content -LiteralPath $checkLog -Tail 40 | ForEach-Object { Write-Host $_ } }
             if ($detail -match 'Application Control|blocked this file') {
-                Write-Host 'Windows security policy blocked a dependency. Ask the PC administrator to review CodeIntegrity events and approve a trusted package/build. This installer does not disable security controls.' -ForegroundColor Yellow
+                Write-Host 'Windows security policy blocked a dependency. Smart App Control has no per-app exception: use a trusted signed release or an approved build environment. This installer does not disable security controls.' -ForegroundColor Yellow
             }
             throw "Startup check failed: $detail See $checkLog"
         }
@@ -103,7 +105,8 @@ try {
     $transcriptStarted = $true
     Push-Location -LiteralPath $PSScriptRoot
     $locationPushed = $true
-    Write-Host "This builds and installs for the current user; administrator access is not needed."
+    if ($BuildOnly) { Write-Host 'Build-only mode: no installation, shortcuts, or application launch.' }
+    else { Write-Host 'This builds and installs for the current user; administrator access is not needed.' }
     Write-Host "Internet access and several GB of free disk space are required. Log: $LogPath"
     foreach ($required in @('main.py', 'requirements.txt', 'packaging\windows.spec', 'map\leaflet.html')) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing source file: $required. Extract the entire Windows version folder first." }
@@ -140,6 +143,12 @@ try {
 
     Show-Step 5 'Checking the built executable and bundled dependencies'
     Test-Bundle (Join-Path $Bundle $ExeName)
+
+    if ($BuildOnly) {
+        Write-Progress -Activity "Installing $AppName" -Completed
+        Write-Host "Checked application bundle: $Bundle"
+        exit 0
+    }
 
     Show-Step 6 'Installing the application and checking the installed copy'
     # A new release folder keeps previous installations and generated data untouched.
