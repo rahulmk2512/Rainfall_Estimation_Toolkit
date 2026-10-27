@@ -108,7 +108,7 @@ try {
     if ($BuildOnly) { Write-Host 'Build-only mode: no installation, shortcuts, or application launch.' }
     else { Write-Host 'This builds and installs for the current user; administrator access is not needed.' }
     Write-Host "Internet access and several GB of free disk space are required. Log: $LogPath"
-    foreach ($required in @('main.py', 'requirements.txt', 'packaging\windows.spec', 'map\leaflet.html')) {
+    foreach ($required in @('main.py', 'requirements.txt', 'packaging\windows.spec', 'map\leaflet.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses\ARM-PyART-LICENSE.txt', 'licenses\PYIWR-LICENSE.txt', 'pyiwr\LICENSE')) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing source file: $required. Extract the entire Windows version folder first." }
     }
 

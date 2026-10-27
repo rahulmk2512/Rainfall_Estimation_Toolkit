@@ -26,7 +26,7 @@ APP_DIR="${DATA_DIR}/${APP_ID}"
 BIN_DIR="${HOME}/.local/bin"
 PYTHON_BIN=/usr/bin/python3
 
-for required in main.py requirements.txt icon.ico icon.png uninstall.sh core ui map pyiwr; do
+for required in main.py requirements.txt icon.ico icon.png uninstall.sh core ui map pyiwr LICENSE THIRD_PARTY_NOTICES.md licenses/ARM-PyART-LICENSE.txt licenses/PYIWR-LICENSE.txt pyiwr/LICENSE; do
     if [[ ! -e "${SOURCE_DIR}/${required}" ]]; then
         printf 'Missing source file or directory: %s\n' "${SOURCE_DIR}/${required}" >&2
         exit 1
@@ -113,10 +113,10 @@ import sys
 source, destination, bin_dir, data_dir = map(Path, sys.argv[1:])
 app_id = "rainfall-estimation-toolkit"
 if source.resolve() != destination.resolve():
-    for name in ("core", "ui", "map", "pyiwr"):
+    for name in ("core", "ui", "map", "pyiwr", "licenses"):
         shutil.copytree(source / name, destination / name, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for name in ("main.py", "requirements.txt", "icon.ico", "icon.png", "uninstall.sh"):
+    for name in ("main.py", "requirements.txt", "icon.ico", "icon.png", "uninstall.sh", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(source / name, destination / name)
 
 launcher = bin_dir / app_id

@@ -59,6 +59,14 @@ class PackagingTests(unittest.TestCase):
         config = calls["analysis"]
         self.assertEqual(config["scripts"], [str(ROOT / "main.py")])
         self.assertIn((str(ROOT / "map" / "leaflet.html"), "map"), config["datas"])
+        for filename, destination in (
+            ("LICENSE", "."),
+            ("THIRD_PARTY_NOTICES.md", "."),
+            ("licenses/ARM-PyART-LICENSE.txt", "licenses"),
+            ("licenses/PYIWR-LICENSE.txt", "licenses"),
+            ("pyiwr/LICENSE", "pyiwr"),
+        ):
+            self.assertIn((str(ROOT / filename), destination), config["datas"])
         for source, _destination in config["datas"]:
             self.assertTrue(Path(source).exists(), source)
         self.assertIn("pyiwr", packages)
@@ -146,6 +154,7 @@ class PackagingTests(unittest.TestCase):
         setup = (ROOT / "packaging" / "windows_setup.iss").read_text()
         self.assertIn("SignTool=ret", setup)
         self.assertIn("SignedUninstaller=yes", setup)
+        self.assertIn("LicenseFile=..\\LICENSE", setup)
         self.assertIn("PrivilegesRequired=lowest", setup)
         self.assertIn("recursesubdirs", setup)
         self.assertNotIn("[UninstallDelete]", setup)

@@ -7,6 +7,17 @@ root = Path(SPECPATH).parent
 sys.path.insert(0, str(root))
 datas = [(str(root / "map" / "leaflet.html"), "map")]
 datas += [(str(root / "core" / "web"), "core/web")]
+for filename, destination in (
+    ("LICENSE", "."),
+    ("THIRD_PARTY_NOTICES.md", "."),
+    ("licenses/ARM-PyART-LICENSE.txt", "licenses"),
+    ("licenses/PYIWR-LICENSE.txt", "licenses"),
+    ("pyiwr/LICENSE", "pyiwr"),
+):
+    path = root / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Required license file missing: {path}")
+    datas.append((str(path), destination))
 for document in ("USER_GUIDE.md", "User_guide.pdf"):
     if (root / document).exists():
         datas.append((str(root / document), "."))

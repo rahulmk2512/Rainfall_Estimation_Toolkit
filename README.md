@@ -1,5 +1,11 @@
 # Rainfall Estimation Toolkit
 
+## License
+
+Original application code is licensed under **GNU GPL version 3 only** (`GPL-3.0-only`); see [LICENSE](LICENSE). Third-party components retain their own licenses and copyrights. ARM Py-ART's complete BSD-3-Clause terms and notices and pyiwr's MIT license are included in [licenses/](licenses/) and in both platform folders. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution, scope, and release obligations.
+
+Both installers include the notice files. Publishing a binary also requires meeting the applicable source-distribution obligations and auditing the actual dependency versions; these files are not a complete transitive-dependency license audit. License notices do not replace Windows code signing.
+
 A Python desktop application for processing weather radar data, estimating rainfall rate, and inspecting radar grids on an OpenStreetMap basemap. The interface uses PyQt5 and Qt WebEngine, with Matplotlib cross-sections and radar processing through the bundled `pyiwr` code, ARM Py-ART, and wradlib.
 
 This repository contains separate **Linux version** and **Windows version** source trees, each with its own installation script. Processing instructions describe the current Linux implementation; the Windows source tree may differ.

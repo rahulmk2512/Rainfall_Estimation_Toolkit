@@ -19,6 +19,13 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 BUNDLE_REQUIREMENTS="${BUNDLE_REQUIREMENTS:-1}"
 WHEELHOUSE_DIR="${WHEELHOUSE_DIR:-}"
 
+for notice in LICENSE THIRD_PARTY_NOTICES.md licenses/ARM-PyART-LICENSE.txt licenses/PYIWR-LICENSE.txt pyiwr/LICENSE; do
+    if [[ ! -f "${PROJECT_ROOT}/${notice}" ]]; then
+        printf 'Required license file missing: %s\n' "$notice" >&2
+        exit 1
+    fi
+done
+
 rm -rf "${STAGE_ROOT}"
 mkdir -p \
     "${STAGE_ROOT}/DEBIAN" \
@@ -81,12 +88,15 @@ cp -r \
     "${PROJECT_ROOT}/ui" \
     "${PROJECT_ROOT}/map" \
     "${PROJECT_ROOT}/pyiwr" \
+    "${PROJECT_ROOT}/licenses" \
     "${STAGE_ROOT}${INSTALL_ROOT}/"
 
 cp \
     "${PROJECT_ROOT}/main.py" \
     "${PROJECT_ROOT}/icon.ico" \
     "${PROJECT_ROOT}/requirements.txt" \
+    "${PROJECT_ROOT}/LICENSE" \
+    "${PROJECT_ROOT}/THIRD_PARTY_NOTICES.md" \
     "${STAGE_ROOT}${INSTALL_ROOT}/"
 
 install -m 0644 "${PROJECT_ROOT}/icon.png" \

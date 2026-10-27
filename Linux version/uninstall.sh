@@ -61,7 +61,7 @@ printf 'Close the application before proceeding with an actual uninstall.\n'
 
 printf '\n[1/3] Application and private Python environment\n'
 # Keep unknown top-level entries, including generated_* output folders.
-for entry in core ui map pyiwr venv main.py requirements.txt icon.ico icon.png uninstall.sh; do
+for entry in core ui map pyiwr venv main.py requirements.txt icon.ico icon.png uninstall.sh LICENSE THIRD_PARTY_NOTICES.md licenses; do
     remove_item "${APP_DIR}/${entry}"
 done
 

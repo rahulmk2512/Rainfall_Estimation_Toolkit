@@ -13,6 +13,7 @@
 AppId={{C7BFDD53-AC8D-4AAF-AD76-2F94239B813A}
 AppName=Rainfall Estimation Toolkit
 AppVersion={#ReleaseVersion}
+LicenseFile=..\LICENSE
 DefaultDirName={localappdata}\Programs\RainfallEstimationToolkit
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
