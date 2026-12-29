@@ -1,0 +1,5 @@
+.windows-build/
+dist/
+__pycache__/
+*.pyc
+*.pyo
