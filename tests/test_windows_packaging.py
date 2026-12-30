@@ -62,6 +62,7 @@ class PackagingTests(unittest.TestCase):
         for source, _destination in config["datas"]:
             self.assertTrue(Path(source).exists(), source)
         self.assertIn("pyiwr", packages)
+        self.assertIn("cmweather", packages)
         self.assertIn("xarray", distributions)
         self.assertIn("PyQt5.QtWebEngineWidgets", config["hiddenimports"])
         self.assertFalse(calls["exe"]["console"])

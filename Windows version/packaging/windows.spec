@@ -19,7 +19,7 @@ if icon:
 binaries = []
 hiddenimports = ["PyQt5.QtWebEngineWidgets", "PyQt5.QtWebChannel", "h5netcdf", "netCDF4"]
 # Radar readers and xarray engines include dynamic imports and package resources.
-for package in ("pyart", "wradlib", "xradar", "xarray", "pyiwr"):
+for package in ("pyart", "wradlib", "xradar", "xarray", "pyiwr", "cmweather"):
     package_data, package_binaries, package_imports = collect_all(package)
     datas += package_data
     binaries += package_binaries
