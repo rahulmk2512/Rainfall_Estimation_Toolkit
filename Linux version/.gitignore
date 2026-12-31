@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.venv/
+venv/
+temp_layer.png
+*.deb
+dist/
+build/

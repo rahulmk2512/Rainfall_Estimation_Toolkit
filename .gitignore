@@ -1,0 +1,41 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Local virtual environments
+.venv/
+venv/
+env/
+
+# Test and tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated map preview
+temp_layer.png
+
+# Windows build outputs
+Windows version/.windows-build/
+Windows version/dist/
+Windows version/build/
+
+# Local standalone bundle and SFX/archive packages
+standalone_app/
+/RET.exe
+/*.exe
+/*.sfx
+/*.7z
+/*.zip
+/*.rar
+
+# OS and editor files
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.swp
+*~
