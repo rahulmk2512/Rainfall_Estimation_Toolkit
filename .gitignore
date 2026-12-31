@@ -26,6 +26,7 @@ Windows version/build/
 
 # Local standalone bundle and SFX/archive packages
 standalone_app/
+sfx/
 /RET.exe
 /*.exe
 /*.sfx
