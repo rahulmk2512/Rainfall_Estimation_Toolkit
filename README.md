@@ -37,7 +37,7 @@ This repository contains separate **Linux version** and **Windows version** sour
 
 - A graphical desktop session is required for the GUI.
 - The Linux installer targets Debian/Ubuntu systems with `apt-get`, `sudo`, and `/usr/bin/python3`.
-- Python must support the packages listed in the selected source tree's `requirements.txt`. This repository does not pin dependency versions or define a tested Python-version matrix.
+- Python must support the packages listed in the selected source tree's `requirements.txt`. The Windows requirements pin the PyQt5 and PyQtWebEngine stack used to start the map view. Other packages remain unpinned, and the repository does not define a full tested Python-version matrix.
 - The installer needs internet access for apt and pip downloads, and sufficient disk space for the scientific Python environment.
 - Radar volumes and fine grids can require substantial RAM and disk space; no fixed minimum hardware specification has been established.
 
@@ -397,13 +397,14 @@ An unresolved earlier package installation can block apt operations in `install.
 | Installer says to run without sudo | Run `bash "Linux version/install.sh"` as your normal desktop user. |
 | Apt reports unmet dependencies | Inspect any earlier unpacked `.deb` installation; remove it if unwanted or repair apt state before rerunning the installer. |
 | A third-party repository reports `NO_PUBKEY` | The installer can try existing APT lists without disabling signature checks. Repair that repository's signing-key configuration separately, or disable it through your system's Software Sources settings if it is no longer needed. |
-| Pip cannot find/install a package | Read the failing package and Python version from the output. Requirements are unpinned, and wheel availability depends on Python and platform. |
+| Pip cannot find/install a package | Read the failing package and Python version from the output. Windows pins the Qt packages; other requirements are unpinned, and wheel availability depends on Python and platform. |
 | `No module named pyart` | The pip distribution is `arm_pyart`; install the full requirements in the environment used to launch the app. |
 | Matplotlib, NumPy, or SciPy import errors | Use the private launcher/environment rather than mixing system, user-site, and Conda packages. |
 | Qt cannot load the `xcb` plugin | Run the installer with system dependencies enabled and launch in a graphical desktop session. Inspect terminal output for the missing shared library. |
 | Menu entry missing | Try the full launcher path, rerun the installer, and refresh the desktop session if the menu cache has not updated. |
 | Icon missing | Keep `icon.ico` and `icon.png` in the Linux source directory and rerun the installer. |
 | Blank map or missing tiles | Check access to Leaflet on `unpkg.com` and OpenStreetMap tile servers, as well as internet connectivity. |
+| Windows app installs but closes at launch | Rebuild with the current Windows source so the installer self-test creates the map view. Inspect `%LOCALAPPDATA%\RainfallEstimationToolkit\logs\startup.log` and the latest `self-test-*.log`. The GUI retries once with software rendering if map startup crashes. |
 | Grid listed but not visualized | Confirm a true 3D data variable and usable coordinates. A raw radar NetCDF must first be gridded or processed as PPI. |
 | Crosshair stops following the mouse | Double-click the map to release the selection freeze. |
 | Grid conversion reports permission denied | Use writable input/output locations. Time repair opens the input for writing, not just the output. |

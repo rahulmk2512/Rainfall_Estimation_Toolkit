@@ -67,9 +67,12 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("PyQt5.QtWebEngineWidgets", config["hiddenimports"])
         self.assertFalse(calls["exe"]["console"])
         self.assertTrue(calls["exe"]["exclude_binaries"])
+        requirements = (ROOT / "requirements.txt").read_text()
+        self.assertIn("PyQt5==5.15.13", requirements)
+        self.assertIn("PyQtWebEngine==5.15.8", requirements)
 
     def test_python_entrypoints_parse(self):
-        for name in ("main.py", "core/installation_check.py", "packaging/windows.spec"):
+        for name in ("main.py", "core/installation_check.py", "core/qt_runtime.py", "map/map_view.py", "packaging/windows.spec"):
             ast.parse((ROOT / name).read_text(), filename=name)
 
     def test_batch_launcher_preserves_paths_and_exit_status(self):
@@ -82,9 +85,11 @@ class PackagingTests(unittest.TestCase):
         entry = runpy.run_path(str(ROOT / "main.py"))
         module = ModuleType("core.installation_check")
         module.check_installation = check
+        runtime = ModuleType("core.qt_runtime")
+        runtime.configure_qt_environment = Mock()
         with tempfile.TemporaryDirectory(prefix="installer path ") as directory:
             report = Path(directory) / "check.json"
-            with patch.dict(sys.modules, {"core.installation_check": module}):
+            with patch.dict(sys.modules, {"core.installation_check": module, "core.qt_runtime": runtime}):
                 with patch.object(sys, "stdout", None if streams_missing else sys.stdout), patch.object(sys, "stderr", None if streams_missing else sys.stderr):
                     code = entry["run_self_test"](report)
             return code, json.loads(report.read_text()), report.with_suffix(".log").read_text()
@@ -108,12 +113,23 @@ class PackagingTests(unittest.TestCase):
         entry = runpy.run_path(str(ROOT / "main.py"))
         module = ModuleType("core.installation_check")
         module.check_installation = Mock()
+        runtime = ModuleType("core.qt_runtime")
+        runtime.configure_qt_environment = Mock()
         with tempfile.TemporaryDirectory() as directory:
             report = str(Path(directory) / "result.json")
-            with patch.dict(sys.modules, {"core.installation_check": module, "ui.main_window": None}), patch.object(sys, "argv", ["app.exe", "--self-test", report]), patch.dict("os.environ", {}, clear=False), patch("multiprocessing.freeze_support") as freeze:
+            with patch.dict(sys.modules, {"core.installation_check": module, "core.qt_runtime": runtime, "ui.main_window": None}), patch.object(sys, "argv", ["app.exe", "--self-test", report]), patch.dict("os.environ", {}, clear=False), patch("multiprocessing.freeze_support") as freeze:
                 self.assertEqual(entry["main"](), 0)
                 freeze.assert_called_once()
         module.check_installation.assert_called_once()
+        runtime.configure_qt_environment.assert_called_once()
+
+    def test_gui_startup_prepares_webengine_before_qapplication(self):
+        source = (ROOT / "main.py").read_text()
+        self.assertLess(source.index("prepare_qt_application()"), source.index("QApplication(sys.argv)"))
+        self.assertIn("AA_ShareOpenGLContexts", (ROOT / "core" / "qt_runtime.py").read_text())
+        self.assertIn("check_map_view()", (ROOT / "core" / "installation_check.py").read_text())
+        self.assertIn("QWebEnginePage", (ROOT / "map" / "map_view.py").read_text())
+        self.assertIn("RET_GUI_CHILD", source)
 
     def test_installer_checks_source_before_packaging(self):
         script = (ROOT / "install.ps1").read_text()

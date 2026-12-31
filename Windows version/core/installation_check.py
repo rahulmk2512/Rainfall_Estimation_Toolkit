@@ -4,10 +4,44 @@ from pathlib import Path
 import tempfile
 
 
+def check_map_view():
+    print("Checking Qt WebEngine map view", flush=True)
+    from PyQt5.QtCore import QEventLoop, QTimer
+    from PyQt5.QtWidgets import QApplication
+    from core.qt_runtime import prepare_qt_application, webengine_process_path
+    from map.map_view import MapView
+
+    process = webengine_process_path()
+    if process is None:
+        raise RuntimeError("QtWebEngineProcess is missing from this installation.")
+
+    prepare_qt_application()
+    app = QApplication.instance() or QApplication([])
+    view = MapView()
+    view.resize(640, 480)
+    view.show()
+
+    if not view.map_ready:
+        loop = QEventLoop()
+        view.web.loadFinished.connect(lambda _ok: loop.quit())
+        QTimer.singleShot(30000, loop.quit)
+        loop.exec_()
+
+    ready = bool(view.map_ready)
+    view.close()
+    app.processEvents()
+    if not ready:
+        raise RuntimeError("The map view did not finish loading during the installation check.")
+
+
 def check_installation():
     print("Checking Qt and application imports", flush=True)
+    from core.qt_runtime import prepare_qt_application
+    prepare_qt_application()
     from ui.main_window import MainWindow
     from PyQt5.QtWebEngineWidgets import QWebEngineView
+
+    check_map_view()
 
     print("Checking NetCDF/HDF5 libraries", flush=True)
     import netCDF4

@@ -1,6 +1,8 @@
-# Core UI
-PyQt5
-PyQtWebEngine
+# Core UI — pin the Qt stack that successfully starts the map on Windows.
+PyQt5==5.15.13
+PyQt5-Qt5==5.15.2
+PyQtWebEngine==5.15.8
+PyQtWebEngine-Qt5==5.15.2
 
 # Numerical and plotting
 numpy

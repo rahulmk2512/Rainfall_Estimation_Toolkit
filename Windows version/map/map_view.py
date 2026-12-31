@@ -3,9 +3,10 @@ import os
 
 from PyQt5.QtCore import QObject, QUrl, pyqtSignal, pyqtSlot
 from PyQt5.QtWebChannel import QWebChannel
+from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineProfile
 from PyQt5.QtWebEngineWidgets import QWebEngineSettings
 from PyQt5.QtWebEngineWidgets import QWebEngineView
-from PyQt5.QtWidgets import QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 
 class MapBridge(QObject):
@@ -44,13 +45,20 @@ class MapView(QWidget):
         self.pending_js = []
         self.map_ready = False
 
+        if QApplication.instance() is None:
+            raise RuntimeError("The map view requires a running QApplication.")
+
         self.web = QWebEngineView()
         self.web.loadFinished.connect(self.on_map_loaded)
-        self.web.settings().setAttribute(
+        self.profile = QWebEngineProfile.defaultProfile()
+        self.page = QWebEnginePage(self.profile, self.web)
+        self.web.setPage(self.page)
+        settings = self.web.page().settings()
+        settings.setAttribute(
             QWebEngineSettings.LocalContentCanAccessFileUrls,
             True
         )
-        self.web.settings().setAttribute(
+        settings.setAttribute(
             QWebEngineSettings.LocalContentCanAccessRemoteUrls,
             True
         )
