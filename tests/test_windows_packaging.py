@@ -129,6 +129,8 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("AA_ShareOpenGLContexts", (ROOT / "core" / "qt_runtime.py").read_text())
         self.assertIn("check_map_view()", (ROOT / "core" / "installation_check.py").read_text())
         self.assertIn("QWebEnginePage", (ROOT / "map" / "map_view.py").read_text())
+        self.assertIn("create_map_profile", (ROOT / "map" / "map_view.py").read_text())
+        self.assertNotIn("defaultProfile()", (ROOT / "map" / "map_view.py").read_text())
         self.assertIn("RET_GUI_CHILD", source)
         self.assertIn("RET_SELF_TEST_CHILD", source)
         self.assertIn("QTWEBENGINE_DISABLE_SANDBOX", (ROOT / "core" / "qt_runtime.py").read_text())

@@ -1,5 +1,7 @@
 import json
 import os
+import tempfile
+from pathlib import Path
 
 from PyQt5.QtCore import QObject, QUrl, pyqtSignal, pyqtSlot
 from PyQt5.QtWebChannel import QWebChannel
@@ -7,6 +9,19 @@ from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineProfile
 from PyQt5.QtWebEngineWidgets import QWebEngineSettings
 from PyQt5.QtWebEngineWidgets import QWebEngineView
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+
+def create_map_profile(parent):
+    """Use a named profile so startup does not depend on Qt's default profile."""
+    root = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "RainfallEstimationToolkit" / "QtWebEngine"
+    storage = root / "storage"
+    cache = root / "cache"
+    storage.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
+    profile = QWebEngineProfile("rainfall-map", parent)
+    profile.setPersistentStoragePath(str(storage))
+    profile.setCachePath(str(cache))
+    return profile
 
 
 class MapBridge(QObject):
@@ -48,11 +63,11 @@ class MapView(QWidget):
         if QApplication.instance() is None:
             raise RuntimeError("The map view requires a running QApplication.")
 
+        self.profile = create_map_profile(self)
+        self.page = QWebEnginePage(self.profile, self)
         self.web = QWebEngineView()
-        self.web.loadFinished.connect(self.on_map_loaded)
-        self.profile = QWebEngineProfile.defaultProfile()
-        self.page = QWebEnginePage(self.profile, self.web)
         self.web.setPage(self.page)
+        self.web.loadFinished.connect(self.on_map_loaded)
         settings = self.web.page().settings()
         settings.setAttribute(
             QWebEngineSettings.LocalContentCanAccessFileUrls,

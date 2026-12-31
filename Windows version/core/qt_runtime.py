@@ -130,6 +130,8 @@ def prepare_qt_application():
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
     if software_rendering_requested():
         QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL, True)
+    QCoreApplication.setOrganizationName("RainfallEstimationToolkit")
+    QCoreApplication.setApplicationName("RainfallEstimationToolkit")
     import PyQt5.QtWebEngineWidgets  # noqa: F401  # must precede QApplication
     configure_webengine_paths()
 

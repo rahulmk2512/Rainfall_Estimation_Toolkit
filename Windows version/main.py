@@ -52,7 +52,7 @@ def run_self_test_with_retry(report_path):
         last_code = completed.returncode
         if last_code == 0 and report_path.exists():
             return 0
-        crashed = last_code in ACCESS_VIOLATION_CODES or not report_path.exists()
+        crashed = last_code in ACCESS_VIOLATION_CODES or last_code == -1 or not report_path.exists()
         if not crashed or index == len(attempts) - 1:
             return last_code if last_code != 0 else 1
         log_path.parent.mkdir(parents=True, exist_ok=True)
