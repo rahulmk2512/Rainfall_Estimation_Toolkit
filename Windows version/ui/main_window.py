@@ -232,7 +232,8 @@ class MainWindow(QMainWindow):
         
         self.apply_theme()
         self.setWindowTitle("Rainfall Estimation Toolkit")
-        self.setGeometry(100, 50, 1400, 850)
+        self.setMinimumSize(1100, 680)
+        self.resize(1480, 900)
         self.left_panel = LeftPanel(self)
         self.log_panel = LogPanel()
         self.processing_worker = None
@@ -255,23 +256,34 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(10)
 
+        header = QFrame()
+        header.setObjectName("appHeader")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(16, 10, 16, 10)
+        header_layout.setSpacing(12)
+
+        title_block = QVBoxLayout()
+        title_block.setSpacing(2)
         title = QLabel("Rainfall Estimation Toolkit")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("""
-            font-size: 22px;
-            font-weight: bold;
-            color: #00d4ff;
-            padding: 10px;
-        """)
-
-        main_layout.addWidget(title)
+        title.setObjectName("appTitle")
+        subtitle = QLabel("Radar processing, rainfall products, and map inspection")
+        subtitle.setObjectName("appSubtitle")
+        title_block.addWidget(title)
+        title_block.addWidget(subtitle)
+        header_layout.addLayout(title_block)
+        header_layout.addStretch(1)
+        main_layout.addWidget(header)
         
         
         # -------- SPLITTERS (Resizable Layout) --------
         main_splitter = QSplitter(Qt.Vertical)
+        self.main_splitter = main_splitter
 
         top_splitter = QSplitter(Qt.Horizontal)
+        self.top_splitter = top_splitter
 
         # CENTER VIEW
         self.map_view = MapView()
@@ -343,29 +355,56 @@ class MainWindow(QMainWindow):
         top_splitter.addWidget(self.center_splitter)
         top_splitter.addWidget(self.dataset_panel)
 
+        self.left_panel.setMinimumWidth(372)
+        self.dataset_panel.setMinimumWidth(260)
         top_splitter.setStretchFactor(0, 1)
-        top_splitter.setStretchFactor(1, 4)
+        top_splitter.setStretchFactor(1, 5)
         top_splitter.setStretchFactor(2, 1)
-        # Start with a wider left controls panel while keeping all panes resizable.
-        top_splitter.setSizes([335, 1220, 320])
+        top_splitter.setSizes([360, 860, 280])
+        top_splitter.setChildrenCollapsible(False)
 
-        # LOG PANEL
-        self.log_panel.setStyleSheet("""
-        background-color: rgba(5, 7, 15, 0.9);
-        border-radius: 12px;
-        padding: 5px;
-        """)
-  
         main_splitter.addWidget(top_splitter)
         main_splitter.addWidget(self.log_panel)
-
-        main_splitter.setStretchFactor(0, 4)
+        main_splitter.setStretchFactor(0, 5)
         main_splitter.setStretchFactor(1, 1)
+        main_splitter.setSizes([680, 160])
+        main_splitter.setChildrenCollapsible(False)
 
         main_layout.addWidget(main_splitter)
 
         central.setLayout(main_layout)
         self.setCentralWidget(central)
+        self.fit_window_to_screen()
+        self.apply_splitter_sizes()
+
+    def fit_window_to_screen(self):
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        min_width = min(1100, available.width())
+        min_height = min(680, available.height())
+        self.setMinimumSize(min_width, min_height)
+        width = min(1440, max(min_width, available.width() - 48))
+        height = min(860, max(min_height, available.height() - 48))
+        self.resize(width, height)
+        frame = self.frameGeometry()
+        frame.moveCenter(available.center())
+        self.move(frame.topLeft())
+
+    def apply_splitter_sizes(self):
+        width = max(self.top_splitter.width(), self.width() - 24, 800)
+        left = min(390, max(372, int(width * 0.26)))
+        right = min(280, max(250, int(width * 0.18)))
+        center = max(360, width - left - right)
+        self.top_splitter.setSizes([left, center, right])
+        height = max(self.main_splitter.height(), self.height() - 120, 480)
+        log_height = min(176, max(132, int(height * 0.20)))
+        self.main_splitter.setSizes([height - log_height, log_height])
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.apply_splitter_sizes()
 
     def create_placeholder(self, text):
 
@@ -990,6 +1029,25 @@ class MainWindow(QMainWindow):
             font-size: 13px;
         }
 
+        QFrame#appHeader {
+            background-color: #111827;
+            border: 1px solid #334155;
+            border-radius: 12px;
+        }
+
+        QLabel#appTitle {
+            color: #f8fafc;
+            font-size: 20px;
+            font-weight: 700;
+            background: transparent;
+        }
+
+        QLabel#appSubtitle {
+            color: #94a3b8;
+            font-size: 12px;
+            background: transparent;
+        }
+
         QToolBox {
         background-color: #111827;
         }
@@ -1026,7 +1084,8 @@ class MainWindow(QMainWindow):
             background-color: #111827;
             border: 1px solid #3b82f6;
             border-radius: 8px;
-            padding: 10px;
+            padding: 8px 12px;
+            min-height: 28px;
             color: #93c5fd;
             font-weight: bold;
         }

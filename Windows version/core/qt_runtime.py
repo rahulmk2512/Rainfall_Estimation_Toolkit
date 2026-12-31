@@ -46,6 +46,10 @@ def configure_qt_environment():
         # ANGLE is the portable Qt 5 backend on Windows desktops, VMs, and RDP.
         os.environ.setdefault("QT_OPENGL", "angle")
 
+    # Keep Qt widgets in the same pixel space as the scaled Windows desktop.
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
+
     # Chromium's sandbox can abort QtWebEngineProcess on ordinary Windows
     # desktops, elevated sessions, and PyInstaller layouts under AppData.
     os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -128,6 +132,8 @@ def prepare_qt_application():
     from PyQt5.QtCore import QCoreApplication, Qt
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
+    QCoreApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QCoreApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     if software_rendering_requested():
         QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL, True)
     QCoreApplication.setOrganizationName("RainfallEstimationToolkit")

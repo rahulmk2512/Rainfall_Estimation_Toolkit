@@ -1,20 +1,23 @@
 import os
 from datetime import datetime
 
-from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
-    QToolBox,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -36,8 +39,9 @@ class LeftPanel(QWidget):
         self.setObjectName("leftPanel")
 
         layout = QVBoxLayout()
-        layout.setSpacing(10)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+        layout.setContentsMargins(8, 8, 8, 8)
+        self.setMinimumWidth(372)
 
         self.setStyleSheet("""
             QWidget#leftPanel QLabel {
@@ -45,52 +49,31 @@ class LeftPanel(QWidget):
                 background: transparent;
                 font-weight: 600;
             }
-            QWidget#leftPanel QToolBox {
-                background-color: rgba(15, 23, 42, 0.98);
-                color: #f8fafc;
+            QListWidget#toolList {
+                background-color: #111827;
+                color: #e2e8f0;
                 border: 1px solid #334155;
                 border-radius: 12px;
+                padding: 6px;
+                outline: none;
             }
-            QWidget#leftPanel QToolBox::tab {
-                background: #1e293b;
-                color: #f8fafc;
-                border: 1px solid #334155;
+            QListWidget#toolList::item {
+                padding: 9px 12px;
+                margin: 2px 0;
                 border-radius: 8px;
-                padding: 14px 16px;
-                font-weight: bold;
-                font-size: 15px;
-                min-height: 38px;
             }
-            QWidget#leftPanel QToolBox::tab:selected {
-                background: #334155;
+            QListWidget#toolList::item:selected {
+                background: #1e3a5f;
                 color: #ffffff;
                 border-left: 3px solid #38bdf8;
             }
-        """)
-
-        self.toolbox = QToolBox()
-        self.toolbox.setObjectName("leftToolbox")
-        self.toolbox.setStyleSheet("""
-            QToolBox {
-                background-color: rgba(15, 23, 42, 0.98);
-                color: #f8fafc;
+            QListWidget#toolList::item:hover {
+                background: #1e293b;
+            }
+            QStackedWidget#toolStack {
+                background-color: #0f172a;
                 border: 1px solid #334155;
                 border-radius: 12px;
-            }
-            QToolBox::tab {
-                background: #1e293b;
-                color: #f8fafc;
-                border: 1px solid #334155;
-                border-radius: 8px;
-                padding: 14px 16px;
-                font-weight: bold;
-                font-size: 15px;
-                min-height: 38px;
-            }
-            QToolBox::tab:selected {
-                background: #334155;
-                color: #ffffff;
-                border-left: 3px solid #38bdf8;
             }
         """)
 
@@ -151,15 +134,44 @@ class LeftPanel(QWidget):
 
         cappi_widget = self.build_cappi_widget()
 
-        self.toolbox.addItem(download_widget, "Download")
-        self.toolbox.addItem(grid_widget, "Grid Conversion")
-        self.toolbox.addItem(correction_widget, "Clutter Removal")
-        self.toolbox.addItem(rain_widget, "Convert to Rain")
-        self.toolbox.addItem(ppi_widget, "PPI")
-        self.toolbox.addItem(cappi_widget, "CAPPI")
-
-        layout.addWidget(self.toolbox)
+        self._install_tools(
+            layout,
+            (
+                ("Download", download_widget),
+                ("Grid Conversion", grid_widget),
+                ("Clutter Removal", correction_widget),
+                ("Convert to Rain", rain_widget),
+                ("PPI", ppi_widget),
+                ("CAPPI", cappi_widget),
+            ),
+        )
         self.setLayout(layout)
+
+    def _install_tools(self, layout, tools):
+        self.tool_list = QListWidget()
+        self.tool_list.setObjectName("toolList")
+        self.tool_list.setSpacing(2)
+        self.tool_list.setFixedHeight(268)
+        self.tool_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tool_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tool_stack = QStackedWidget()
+        self.tool_stack.setObjectName("toolStack")
+        self.toolbox = self.tool_stack
+
+        for title, widget in tools:
+            self.tool_list.addItem(title)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setWidget(widget)
+            self.tool_stack.addWidget(scroll)
+
+        self.tool_list.currentRowChanged.connect(self.tool_stack.setCurrentIndex)
+        self.tool_list.setCurrentRow(0)
+        self.tool_stack.setCurrentIndex(0)
+        layout.addWidget(self.tool_list)
+        layout.addWidget(self.tool_stack, 1)
 
     def simple_grid_widget(self, run_func):
         widget = QWidget()
@@ -194,7 +206,7 @@ class LeftPanel(QWidget):
         self.Resz.setSuffix("kms")
 
         Res_layout=QVBoxLayout()
-        Res_layout.addWidget(QLabel("Horizondal Resolution"))
+        Res_layout.addWidget(QLabel("Horizontal Resolution"))
         Res_layout.addWidget(self.Resxy)
         Res_layout.addWidget(QLabel("Vertical Resolution"))
         Res_layout.addWidget(self.Resz)
@@ -211,14 +223,12 @@ class LeftPanel(QWidget):
 
 
         layout.addWidget(QLabel("Input"))
-        layout.addWidget(self.inp)
         layout.addLayout(Hi_layout)
 
         layout.addWidget(QLabel("Resolution"))
         layout.addLayout(Res_layout)
 
         layout.addWidget(QLabel("Output"))
-        layout.addWidget(self.out)
         layout.addLayout(Ho_layout)
 
         layout.addWidget(btn)
@@ -267,11 +277,9 @@ class LeftPanel(QWidget):
         btn.clicked.connect(run_func)
 
         layout.addWidget(QLabel("Input"))
-        layout.addWidget(inp)
         layout.addLayout(Hi_layout)
 
         layout.addWidget(QLabel("Output"))
-        layout.addWidget(out)
         layout.addLayout(Ho_layout)
 
         layout.addWidget(btn)

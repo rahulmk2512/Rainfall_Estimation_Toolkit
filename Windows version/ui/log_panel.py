@@ -7,6 +7,18 @@ class LogPanel(QWidget):
         super().__init__()
         self.active = False
         self.task_name = ""
+        self.setObjectName("logPanel")
+        self.setMinimumHeight(132)
+        self.setStyleSheet("""
+            QWidget#logPanel {
+                background-color: #111827;
+                border: 1px solid #334155;
+                border-radius: 12px;
+            }
+            QWidget#logPanel QLabel {
+                background: transparent;
+            }
+        """)
         self.status_label = QLabel("Ready")
         self.status_label.setTextFormat(Qt.PlainText)
         self.progress_bar = QProgressBar()
@@ -24,7 +36,11 @@ class LogPanel(QWidget):
         self.text_edit = QTextEdit()
         self.text_edit.setReadOnly(True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(6)
+        heading = QLabel("Activity")
+        heading.setStyleSheet("color: #94a3b8; font-weight: 600; background: transparent;")
+        layout.addWidget(heading)
         layout.addWidget(self.status_label)
         layout.addWidget(self.progress_bar)
         layout.addWidget(self.text_edit, 1)

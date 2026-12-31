@@ -24,8 +24,8 @@ class DatasetPanel(QWidget):
     def __init__(self):
 
         super(DatasetPanel, self).__init__()
-        self.setMinimumWidth(250)
-        self.resize(300, 700)
+        self.setMinimumWidth(260)
+        self.resize(280, 700)
 
         self.datasets = []
 
@@ -60,6 +60,22 @@ class DatasetPanel(QWidget):
             border-radius:8px;
 
             font-size:13px;
+
+        }
+
+        QTreeWidget::header, QHeaderView::section{
+
+            background:#1e293b;
+
+            color:#e2e8f0;
+
+            border:none;
+
+            border-bottom:1px solid #334155;
+
+            padding:8px;
+
+            font-weight:bold;
 
         }
 
@@ -98,21 +114,15 @@ class DatasetPanel(QWidget):
             self.current_dataset_changed
         )
 
-        layout.addWidget(self.tree)
+        layout.addWidget(self.tree, 1)
 
-        # -----------------------
-        # Buttons
-        # -----------------------
-
+        button_row = QHBoxLayout()
+        button_row.setSpacing(8)
         self.btnAdd = QPushButton("Add Dataset")
-
         self.btnRemove = QPushButton("Remove")
-
-        layout.addWidget(self.btnAdd)
-
-        layout.addWidget(self.btnRemove)
-
-        layout.addStretch()
+        button_row.addWidget(self.btnAdd, 1)
+        button_row.addWidget(self.btnRemove)
+        layout.addLayout(button_row)
 
         self.setLayout(layout)
 
