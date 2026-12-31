@@ -46,11 +46,14 @@ def configure_qt_environment():
         # ANGLE is the portable Qt 5 backend on Windows desktops, VMs, and RDP.
         os.environ.setdefault("QT_OPENGL", "angle")
 
-    if getattr(sys, "frozen", False):
-        # Chromium's sandbox often fails to spawn QtWebEngineProcess from a
-        # PyInstaller onedir layout under AppData.
-        os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
-        add_chromium_flags("--disable-gpu-sandbox")
+    # Chromium's sandbox can abort QtWebEngineProcess on ordinary Windows
+    # desktops, elevated sessions, and PyInstaller layouts under AppData.
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    add_chromium_flags(
+        "--no-sandbox",
+        "--disable-gpu-sandbox",
+        "--disable-features=RendererCodeIntegrity",
+    )
 
 
 def _qt_roots():
@@ -125,6 +128,8 @@ def prepare_qt_application():
     from PyQt5.QtCore import QCoreApplication, Qt
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
+    if software_rendering_requested():
+        QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL, True)
     import PyQt5.QtWebEngineWidgets  # noqa: F401  # must precede QApplication
     configure_webengine_paths()
 

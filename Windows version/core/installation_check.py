@@ -6,6 +6,7 @@ import tempfile
 
 def check_map_view():
     print("Checking Qt WebEngine map view", flush=True)
+    import sys
     from PyQt5.QtCore import QEventLoop, QTimer
     from PyQt5.QtWidgets import QApplication
     from core.qt_runtime import prepare_qt_application, webengine_process_path
@@ -14,14 +15,20 @@ def check_map_view():
     process = webengine_process_path()
     if process is None:
         raise RuntimeError("QtWebEngineProcess is missing from this installation.")
+    print(f"QtWebEngineProcess: {process}", flush=True)
 
+    print("Preparing Qt WebEngine", flush=True)
     prepare_qt_application()
-    app = QApplication.instance() or QApplication([])
+    print("Creating QApplication", flush=True)
+    app = QApplication.instance() or QApplication(sys.argv)
+    print("Creating MapView", flush=True)
     view = MapView()
     view.resize(640, 480)
+    print("Showing MapView", flush=True)
     view.show()
 
     if not view.map_ready:
+        print("Waiting for map load", flush=True)
         loop = QEventLoop()
         view.web.loadFinished.connect(lambda _ok: loop.quit())
         QTimer.singleShot(30000, loop.quit)
@@ -32,6 +39,7 @@ def check_map_view():
     app.processEvents()
     if not ready:
         raise RuntimeError("The map view did not finish loading during the installation check.")
+    print("Qt WebEngine map view loaded", flush=True)
 
 
 def check_installation():

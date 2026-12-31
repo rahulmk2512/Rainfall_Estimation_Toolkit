@@ -117,7 +117,7 @@ class PackagingTests(unittest.TestCase):
         runtime.configure_qt_environment = Mock()
         with tempfile.TemporaryDirectory() as directory:
             report = str(Path(directory) / "result.json")
-            with patch.dict(sys.modules, {"core.installation_check": module, "core.qt_runtime": runtime, "ui.main_window": None}), patch.object(sys, "argv", ["app.exe", "--self-test", report]), patch.dict("os.environ", {}, clear=False), patch("multiprocessing.freeze_support") as freeze:
+            with patch.dict(sys.modules, {"core.installation_check": module, "core.qt_runtime": runtime, "ui.main_window": None}), patch.object(sys, "argv", ["app.exe", "--self-test", report]), patch.dict("os.environ", {"RET_SELF_TEST_CHILD": "1"}, clear=False), patch("multiprocessing.freeze_support") as freeze:
                 self.assertEqual(entry["main"](), 0)
                 freeze.assert_called_once()
         module.check_installation.assert_called_once()
@@ -130,6 +130,8 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("check_map_view()", (ROOT / "core" / "installation_check.py").read_text())
         self.assertIn("QWebEnginePage", (ROOT / "map" / "map_view.py").read_text())
         self.assertIn("RET_GUI_CHILD", source)
+        self.assertIn("RET_SELF_TEST_CHILD", source)
+        self.assertIn("QTWEBENGINE_DISABLE_SANDBOX", (ROOT / "core" / "qt_runtime.py").read_text())
 
     def test_installer_checks_source_before_packaging(self):
         script = (ROOT / "install.ps1").read_text()
